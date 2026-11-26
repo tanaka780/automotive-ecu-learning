@@ -78,15 +78,25 @@ static void test_status_out_of_range(void) {
 
 /* status_is_overheat は、状態判定と同じ閾値で危険（CRITICAL）の段階だけを高温とすることを確認する（Phase27） */
 static void test_status_is_overheat(void) {
-    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(110, test_default_config()), "110(危険の境界)は高温ではない");
-    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(111, test_default_config()), "111(境界+1)は高温");
-    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(130, test_default_config()), "130(値域の上限)も高温");
-    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(131, test_default_config()), "131は値域外なので高温とは判断しない");
-    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(255, test_default_config()), "255(ショートの再現)も高温とは判断しない");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(110, false, test_default_config()), "110(危険の境界)は高温ではない");
+    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(111, false, test_default_config()), "111(境界+1)は高温");
+    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(130, false, test_default_config()), "130(値域の上限)も高温");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(131, false, test_default_config()), "131は値域外なので高温とは判断しない");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(255, false, test_default_config()), "255(ショートの再現)も高温とは判断しない");
 
     ConfigData cfg = *test_default_config();
     cfg.status_temp_crit = 100;
-    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(101, &cfg), "閾値を下げれば、その閾値で判断する");
+    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(101, false, &cfg), "閾値を下げれば、その閾値で判断する");
+}
+
+/* 一度高温になったら、危険の閾値から5℃下がる（110-5=105以下になる）まで高温のままにすることを確認する（Phase33） */
+static void test_status_is_overheat_hysteresis(void) {
+    const ConfigData *cfg = test_default_config();
+    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(110, true, cfg), "高温の後は、110(危険の境界)でも高温のまま");
+    TEST_ASSERT_TRUE_MESSAGE(status_is_overheat(106, true, cfg), "高温の後は、106(切る閾値+1)でも高温のまま");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(105, true, cfg), "105(切る閾値)まで下がれば高温ではない");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(106, false, cfg), "高温でなかったなら、106は高温ではない（入れる閾値は110のまま）");
+    TEST_ASSERT_FALSE_MESSAGE(status_is_overheat(255, true, cfg), "高温の後でも、値域外は高温とは判断しない");
 }
 
 /* 水温は、値域外を水温センサの故障、値域内の危険をオーバーヒートとして、別の記録に数えることを確認する。
@@ -293,6 +303,7 @@ int main(void) {
     RUN_TEST(test_status_check_custom_config);
     RUN_TEST(test_status_out_of_range);
     RUN_TEST(test_status_is_overheat);
+    RUN_TEST(test_status_is_overheat_hysteresis);
     RUN_TEST(test_temp_records_counted_separately);
     RUN_TEST(test_overheat_record_follows_given_flag);
     RUN_TEST(test_rpm_lifecycle_and_freeze_frame);

@@ -35,6 +35,7 @@ typedef struct {
        起動してから値域内の値が一度も無いセンサは、フェイルセーフ値のまま */
     VehicleSensorData last_valid;
     bool       out_of_range[SENSOR_COUNT];   /* 今回の値が値域外か（faultmgr_checkが書き、差し替えで読む） */
+    bool       overheat;   /* 高温の通知を出しているか（Phase33。切るときに前回の判断が要るため、判断の状態として持つ） */
 } FaultManager;
 
 /* 状態を初期値（FAULT_NORMAL、カウンタ0）にリセットする */
@@ -57,5 +58,12 @@ void faultmgr_apply_safe_values(const FaultManager *fm, const VehicleSensorData 
    確定中もフェイルセーフ値に差し替えないため、オーバーヒートの途中で水温センサが壊れても、
    壊れる前の高温で高温の通知を続けられる */
 uint8_t faultmgr_usable_temperature(const FaultManager *fm);
+
+/* 判断に使える水温と前回の判断から、高温の通知を出すかを決め直す（Phase33）。faultmgr_checkの後に、
+   1サンプルに1回呼ぶ。決め方はstatus_is_overheat（入れる閾値と切る閾値が違う） */
+void faultmgr_check_overheat(FaultManager *fm, const ConfigData *config);
+
+/* 最後にfaultmgr_check_overheatで決めた、高温の通知を出すかを返す（Phase33） */
+bool faultmgr_is_overheat(const FaultManager *fm);
 
 #endif /* FAULTMGR_H */

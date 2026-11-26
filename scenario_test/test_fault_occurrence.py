@@ -358,6 +358,38 @@ class OverheatClearsTest(unittest.TestCase):
         self.assertFalse([line for line in self.lines if line.startswith("[FAULT]")])
 
 
+# 105℃ → 4秒目から111℃と110℃を1秒ごとに繰り返す（危険の閾値の付近で上下する） → 10秒目に106℃ → 12秒目に105℃
+OVERHEAT_HOVER_FIXTURE = ("MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=105\nIGNITION=ON\n"
+                          "TEMP@4=111\nTEMP@5=110\nTEMP@6=111\nTEMP@7=110\nTEMP@8=111\nTEMP@9=110\n"
+                          "TEMP@10=106\nTEMP@12=105\n")
+
+
+class OverheatHoverTest(unittest.TestCase):
+    """水温が危険の閾値の付近で上下しても、高温の通知は切り替わり続けず、切る閾値（危険の閾値-5℃）まで
+    下がったときに解除される（仮想時間版、Phase33）"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.result = run_sensor_sim({"fixture.txt": OVERHEAT_HOVER_FIXTURE}, SENSOR_SIM_VIRTUAL)
+        cls.lines = cls.result.stdout.splitlines()
+        cls.samples = split_samples(cls.lines)
+
+    def test_overheat_bit_does_not_toggle(self):
+        """高温のビットは、111℃になった4サンプル目から、106℃の11サンプル目まで1のまま、105℃の12サンプル目から0"""
+        expected = [0] * 3 + [1] * 8 + [0] * 9
+        actual = []
+        for n in range(1, 21):
+            bits = {line.split("overheat=")[1] for line in self.samples[n]
+                    if line.startswith("[METER] FaultStatus[")}
+            actual.append(int(bits.pop()) if len(bits) == 1 else bits)
+        self.assertEqual(expected, actual)
+
+    def test_overheat_recorded_once(self):
+        """上下している間も高温の通知が続くので、オーバーヒートの記録は1回だけ数える"""
+        self.assertEqual(0, self.result.returncode)
+        self.assertIn("[DTC] Overheat   HISTORY  occurrences: 1", self.lines)
+
+
 # 70℃ → 3秒目だけ115℃（オーバーヒート） → 4秒目から70℃
 OVERHEAT_ONE_SECOND_FIXTURE = "MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=70\nTEMP@3=115\nTEMP@4=70\nIGNITION=ON\n"
 

@@ -23,9 +23,17 @@ void status_check(SensorStatus *status, const VehicleSensorData *data, const Con
 }
 
 /* 判断の仕方（値域外を先に見て、閾値と比べる）を状態判定とそろえるため、同じclassify_levelを使う */
-bool status_is_overheat(uint8_t temperature, const ConfigData *config) {
-    return classify_level(SENSOR_TEMP, temperature,
-                          config->status_temp_warn, config->status_temp_crit) == LEVEL_CRITICAL;
+bool status_is_overheat(uint8_t temperature, bool was_overheat, const ConfigData *config) {
+    if (!validate_in_range(SENSOR_TEMP, temperature)) {
+        return false;
+    }
+    if (classify_level(SENSOR_TEMP, temperature,
+                       config->status_temp_warn, config->status_temp_crit) == LEVEL_CRITICAL) {
+        return true;
+    }
+    /* 一度高温になったら、切る閾値（危険の閾値 - 下げ幅）を超えている間は高温のままにする。
+       閾値を設定ファイルで小さくしても負にならないよう、intで比べる */
+    return was_overheat && ((int)temperature > ((int)config->status_temp_crit - STATUS_TEMP_OVERHEAT_HYST));
 }
 
 /* 文字列長を8文字で揃えて status_print の表示幅を合わせる */

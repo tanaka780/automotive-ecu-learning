@@ -32,8 +32,9 @@ void test_run_sample(DtcRecord *dtc, const VehicleSensorData *data) {
     SensorStatus status;
     status_check(&status, data, test_default_config());
     /* 本体は判断に使える水温（値域外なら直前の正しい値、faultmgr.c）で高温を決めるが、ここでは故障確定を使わないので、
-       生の水温で決める。値域外のときは高温としない（値域外が続く間の高温は、diag_checkを直接呼ぶテストで確かめる） */
-    diag_check(dtc, &status, data, status_is_overheat(data->temperature, test_default_config()));
+       生の水温で決める。値域外のときは高温としない（値域外が続く間の高温は、diag_checkを直接呼ぶテストで確かめる）。
+       前回の判断は持たない（切る閾値の確かめは、test_diag.cとtest_faultmgr.cで行う） */
+    diag_check(dtc, &status, data, status_is_overheat(data->temperature, false, test_default_config()));
 }
 
 void test_feed(DtcRecord *dtc, uint8_t speed, uint16_t rpm, uint8_t temperature) {

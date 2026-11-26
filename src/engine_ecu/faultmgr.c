@@ -28,6 +28,7 @@ void faultmgr_init(FaultManager *fm) {
     fm->last_valid.speed       = FAULTMGR_SAFE_SPEED;
     fm->last_valid.rpm         = FAULTMGR_SAFE_RPM;
     fm->last_valid.temperature = FAULTMGR_SAFE_TEMP;
+    fm->overheat               = false;
 }
 
 /* 今回の値域外のセンサを記録し、値域内のセンサは値をlast_validに覚える（Phase27）。
@@ -124,4 +125,12 @@ void faultmgr_apply_safe_values(const FaultManager *fm, const VehicleSensorData 
 /* 直前の値（last_valid）は、値域内なら毎回今回の値で更新しているので、そのまま判断に使える水温になる */
 uint8_t faultmgr_usable_temperature(const FaultManager *fm) {
     return fm->last_valid.temperature;
+}
+
+void faultmgr_check_overheat(FaultManager *fm, const ConfigData *config) {
+    fm->overheat = status_is_overheat(faultmgr_usable_temperature(fm), fm->overheat, config);
+}
+
+bool faultmgr_is_overheat(const FaultManager *fm) {
+    return fm->overheat;
 }

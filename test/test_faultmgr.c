@@ -382,6 +382,44 @@ static void test_usable_temperature(void) {
     TEST_ASSERT_EQUAL_MESSAGE(115, faultmgr_usable_temperature(&fm), "確定中も、壊れる前の115（フェイルセーフ値ではない）");
 }
 
+/* 高温の通知は、危険の閾値(110)を超えたら入り、切る閾値(105)まで下がるまで残り、initで戻ることを確認する（Phase33）。
+   使う閾値は水温の2つだけなので、設定は必要な値だけを入れる */
+static void test_overheat_keeps_until_lower_threshold(void) {
+    ConfigData cfg = { .status_temp_warn = 100, .status_temp_crit = 110 };
+    FaultManager fm;
+    faultmgr_init(&fm);
+    SensorStatus st = make_status(LEVEL_NORMAL, LEVEL_NORMAL, LEVEL_NORMAL);   /* 確定の数え方はこのテストでは見ない */
+
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_is_overheat(&fm), "init直後は高温の通知を出していない");
+    const uint8_t temps[]  = { 110, 111, 110, 111, 106, 105, 110 };
+    const bool    expect[] = { false, true, true, true, true, false, false };
+    for (size_t i = 0U; i < (sizeof(temps) / sizeof(temps[0])); i++) {
+        (void)feed(&fm, &st, temps[i]);
+        faultmgr_check_overheat(&fm, &cfg);
+        TEST_ASSERT_EQUAL_MESSAGE(expect[i], faultmgr_is_overheat(&fm), "111で入り、105まで下がって切れる。切れた後は110では入らない");
+    }
+
+    (void)feed(&fm, &st, 115);
+    faultmgr_check_overheat(&fm, &cfg);
+    faultmgr_init(&fm);
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_is_overheat(&fm), "init（エンジンのかけ直し）で、高温の通知の判断も戻る");
+}
+
+/* 高温の途中で水温センサが壊れても、判断に使える水温（壊れる前の値）で高温の通知が残ることを確認する（Phase27・33） */
+static void test_overheat_kept_while_sensor_broken(void) {
+    ConfigData cfg = { .status_temp_warn = 100, .status_temp_crit = 110 };
+    FaultManager fm;
+    faultmgr_init(&fm);
+    SensorStatus hot  = make_status(LEVEL_NORMAL, LEVEL_NORMAL, LEVEL_CRITICAL);
+    SensorStatus shrt = make_status(LEVEL_NORMAL, LEVEL_NORMAL, LEVEL_OUT_OF_RANGE);
+
+    (void)feed(&fm, &hot, 115);
+    faultmgr_check_overheat(&fm, &cfg);
+    (void)feed(&fm, &shrt, 255);
+    faultmgr_check_overheat(&fm, &cfg);
+    TEST_ASSERT_TRUE_MESSAGE(faultmgr_is_overheat(&fm), "値域外の間も、壊れる前の115で高温のまま");
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -406,6 +444,8 @@ int main(void) {
     RUN_TEST(test_last_valid_updates_while_degraded);
     RUN_TEST(test_speed_rpm_out_of_range_use_last_valid);
     RUN_TEST(test_usable_temperature);
+    RUN_TEST(test_overheat_keeps_until_lower_threshold);
+    RUN_TEST(test_overheat_kept_while_sensor_broken);
 
     return UNITY_END();
 }

@@ -67,7 +67,6 @@ typedef struct {
     const Ignition *ignition;
     CanBus         *can_bus;
     const FaultManager *fault_mgr;
-    const ConfigData   *config;      /* 高温の通知の閾値（Phase27） */
     const CanFaultConfig *can_fault; /* Phase22 */
 } EngineCanSendContext;
 
@@ -132,8 +131,10 @@ static void run_sample_cycle(void *context) {
         faultmgr_check(ctx->fault_mgr, ctx->sensor_status, ctx->sensor_data); /* 確定した異常(Degraded)・復帰(Recovery)を判定し、値域内だった直前の値を覚える */
         /* 異常に入った瞬間をDTCとして記録する。オーバーヒートの記録は、高温の通知と同じく判断に使える水温で決めるため、
            それを更新するfaultmgr_checkの後に呼ぶ（Phase28。diag_checkはログを出さないので、出力の並びは変わらない） */
-        bool overheat = status_is_overheat(faultmgr_usable_temperature(ctx->fault_mgr), ctx->config);
-        diag_check(ctx->dtc, ctx->sensor_status, ctx->sensor_data, overheat);
+        /* 高温の通知は、前回の判断を覚えて切る閾値を下げるので、1サンプルに1回だけ決め直す（Phase33）。
+           警告灯データの送信（200ms周期）は、ここで決めた値を読むだけにする */
+        faultmgr_check_overheat(ctx->fault_mgr, ctx->config);
+        diag_check(ctx->dtc, ctx->sensor_status, ctx->sensor_data, faultmgr_is_overheat(ctx->fault_mgr));
 
         /* diag_check/status_checkは常にraw(sensor_data)を見て診断の正確性を保つ。
            Degraded中のセンサはeffective_data側だけフェイルセーフ値に差し替え（確定前の値域外は直前の値域内の値に差し替え、Phase27）、
@@ -157,12 +158,12 @@ static void run_can_send_fault_status(void *context) {
     EngineCanSendContext *ctx = (EngineCanSendContext *)context;
     if (ctx->ignition->current == IGNITION_ON) {
         /* 送る中身（センサ別の確定異常フラグと高温の通知）はここで作り、can.cにはFaultManagerを渡さない。
-           高温は、判断に使える水温（値域外なら値域内だった直前の値）で判断する（Phase27） */
+           高温の通知は、サンプルの処理で決めた値（判断に使える水温による、Phase27・33）をそのまま送る */
         CanFaultStatus status = {
             .fault_speed = (ctx->fault_mgr->state[SENSOR_SPEED] == FAULT_DEGRADED),
             .fault_rpm   = (ctx->fault_mgr->state[SENSOR_RPM]   == FAULT_DEGRADED),
             .fault_temp  = (ctx->fault_mgr->state[SENSOR_TEMP]  == FAULT_DEGRADED),
-            .overheat    = status_is_overheat(faultmgr_usable_temperature(ctx->fault_mgr), ctx->config),
+            .overheat    = faultmgr_is_overheat(ctx->fault_mgr),
         };
         can_fault_send_fault_status(ctx->can_fault, ctx->can_bus, &status);
     }
@@ -344,7 +345,6 @@ int main(void) {
         .ignition    = &ignition,
         .can_bus     = &can_bus,
         .fault_mgr   = &fault_mgr,
-        .config      = &config,
         .can_fault   = &can_fault_cfg,
     };
     /* 受信タスク(メーターECU役)用。警告灯・ゲージ・ファン状態の受信タスクで共有する */

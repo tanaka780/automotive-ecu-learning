@@ -90,7 +90,7 @@ TEST_VALIDATE_TARGET = test_validate
 # faultmgr.c の動作確認用テスト（Debounce/Degraded/Recoveryの遷移、フェイルセーフ値の差し替えの確認、main.c は使わない）
 # faultmgr.cはSensorStatusを直接組み立てて呼ぶためstatus.c/config.cは不要。Debounce/Recoveryのカウント処理は
 # src/common/debounce.cに切り出した（Phase20）ため、対象モジュール+logger.c+debounce.cで足りる
-TEST_FAULTMGR_SRCS = test/test_faultmgr.c src/engine_ecu/faultmgr.c src/common/logger.c src/common/debounce.c $(UNITY_DIR)/unity.c
+TEST_FAULTMGR_SRCS = test/test_faultmgr.c src/engine_ecu/faultmgr.c src/engine_ecu/status.c src/common/validate.c src/common/logger.c src/common/debounce.c $(UNITY_DIR)/unity.c
 TEST_FAULTMGR_TARGET = test_faultmgr
 
 # timer.c の動作確認用テスト（経過時間の単調増加、周期判定の境界、main.c は使わない）
