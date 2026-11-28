@@ -24,7 +24,7 @@ TEST_CFLAGS_COV = $(TEST_CFLAGS) --coverage
 # モジュールを追加したときはここに追記する
 # ECU_SRCS: ECU本体（src/）、SIM_SRCS: PC上の検証専用（sim/、固定値注入・CAN Fault Injection・スキャンツール役・タスクの停止、Phase25〜）。
 # sensor_simは両方を合わせてビルドする。main.cがsim/の関数を直接呼んでいるため、現状はsim/を外すとビルドできない
-ECU_SRCS = src/main.c src/engine_ecu/sensor.c src/engine_ecu/stats.c src/engine_ecu/alert.c src/engine_ecu/status.c src/engine_ecu/diag.c src/common/logger.c src/common/ignition.c src/persist.c src/cmd.c src/engine_ecu/config.c src/common/validate.c src/engine_ecu/faultmgr.c src/common/timer.c src/mcal_pc/timer_clock.c src/common/scheduler.c src/common/debounce.c src/common/can.c src/common/dtc_status.c src/common/can_diag.c src/meter_ecu/meter.c src/fan_ecu/fan_ecu.c src/fan_ecu/fan_ctrl.c src/engine_ecu/uds.c
+ECU_SRCS = src/main.c src/engine_ecu/sensor.c src/engine_ecu/stats.c src/engine_ecu/alert.c src/engine_ecu/status.c src/engine_ecu/diag.c src/common/logger.c src/common/ignition.c src/persist.c src/cmd.c src/engine_ecu/config.c src/common/validate.c src/engine_ecu/faultmgr.c src/common/timer.c src/mcal_pc/timer_clock.c src/common/scheduler.c src/common/debounce.c src/common/can.c src/common/dtc_status.c src/common/can_diag.c src/meter_ecu/meter.c src/meter_ecu/meter_lamp.c src/fan_ecu/fan_ecu.c src/fan_ecu/fan_ctrl.c src/engine_ecu/uds.c
 SIM_SRCS = sim/fixture.c sim/can_fault.c sim/uds_tester.c sim/task_stall.c
 SRCS = $(ECU_SRCS) $(SIM_SRCS)
 
@@ -135,6 +135,11 @@ TEST_CAN_FAULT_TARGET = test_can_fault
 TEST_FAN_CTRL_SRCS = test/test_fan_ctrl.c src/fan_ecu/fan_ctrl.c $(UNITY_DIR)/unity.c
 TEST_FAN_CTRL_TARGET = test_fan_ctrl
 
+# meter_lamp.c の動作確認用テスト（警告灯の点灯・消灯の判断と、エンジンをかけたときの確認、main.c は使わない）
+# meter_lamp.cはcan.hの型だけを使い、時計も読まないため、meter_lamp.cのみで足りる（Phase33）
+TEST_METER_LAMP_SRCS = test/test_meter_lamp.c src/meter_ecu/meter_lamp.c $(UNITY_DIR)/unity.c
+TEST_METER_LAMP_TARGET = test_meter_lamp
+
 # fan_ecu.c の動作確認用テスト（ファン出力の判断・要求のまとめ・イグニッションOFF→ONのリセット、main.c は使わない）
 # busにフレームを直接書いて受信させるため、実際の待機は伴わない。受信はcan.c（validate.c・debounce.cに依存、
 # timer.cは送信関数が使う）、記録はcan_diag.c（dtc_status.cに依存）、判断はfan_ctrl.cを使う（Phase26）
@@ -234,6 +239,9 @@ $(TEST_CAN_FAULT_TARGET): $(TEST_CAN_FAULT_SRCS) $(HEADERS)
 $(TEST_FAN_CTRL_TARGET): $(TEST_FAN_CTRL_SRCS) $(HEADERS)
 	$(CC) $(TEST_CFLAGS) $(TEST_FAN_CTRL_SRCS) -o $(TEST_FAN_CTRL_TARGET)
 
+$(TEST_METER_LAMP_TARGET): $(TEST_METER_LAMP_SRCS) $(HEADERS)
+	$(CC) $(TEST_CFLAGS) $(TEST_METER_LAMP_SRCS) -o $(TEST_METER_LAMP_TARGET)
+
 $(TEST_FAN_ECU_TARGET): $(TEST_FAN_ECU_SRCS) $(HEADERS)
 	$(CC) $(TEST_CFLAGS) $(TEST_FAN_ECU_SRCS) -o $(TEST_FAN_ECU_TARGET)
 
@@ -302,6 +310,9 @@ test_can_fault_cov: $(TEST_CAN_FAULT_SRCS) $(HEADERS)
 test_fan_ctrl_cov: $(TEST_FAN_CTRL_SRCS) $(HEADERS)
 	$(CC) $(TEST_CFLAGS_COV) $(TEST_FAN_CTRL_SRCS) -o test_fan_ctrl_cov
 
+test_meter_lamp_cov: $(TEST_METER_LAMP_SRCS) $(HEADERS)
+	$(CC) $(TEST_CFLAGS_COV) $(TEST_METER_LAMP_SRCS) -o test_meter_lamp_cov
+
 test_fan_ecu_cov: $(TEST_FAN_ECU_SRCS) $(HEADERS)
 	$(CC) $(TEST_CFLAGS_COV) $(TEST_FAN_ECU_SRCS) -o test_fan_ecu_cov
 
@@ -320,9 +331,9 @@ COVERAGE_PAIRS = test_diag:diag test_persist:persist test_stats:stats test_alert
 	test_ignition:ignition test_cmd:cmd test_config:config test_fixture:fixture \
 	test_validate:validate test_faultmgr:faultmgr test_timer:timer test_scheduler:scheduler \
 	test_debounce:debounce test_can:can test_dtc_status:dtc_status test_can_diag:can_diag \
-	test_can_fault:can_fault test_fan_ctrl:fan_ctrl test_fan_ecu:fan_ecu test_uds:uds test_uds_tester:uds_tester test_task_stall:task_stall
+	test_can_fault:can_fault test_fan_ctrl:fan_ctrl test_meter_lamp:meter_lamp test_fan_ecu:fan_ecu test_uds:uds test_uds_tester:uds_tester test_task_stall:task_stall
 
-coverage:test_diag_cov test_persist_cov test_stats_cov test_alert_cov test_ignition_cov test_cmd_cov test_config_cov test_fixture_cov test_validate_cov test_faultmgr_cov test_timer_cov test_scheduler_cov test_debounce_cov test_can_cov test_dtc_status_cov test_can_diag_cov test_can_fault_cov test_fan_ctrl_cov test_fan_ecu_cov test_uds_cov test_uds_tester_cov test_task_stall_cov
+coverage:test_diag_cov test_persist_cov test_stats_cov test_alert_cov test_ignition_cov test_cmd_cov test_config_cov test_fixture_cov test_validate_cov test_faultmgr_cov test_timer_cov test_scheduler_cov test_debounce_cov test_can_cov test_dtc_status_cov test_can_diag_cov test_can_fault_cov test_fan_ctrl_cov test_meter_lamp_cov test_fan_ecu_cov test_uds_cov test_uds_tester_cov test_task_stall_cov
 	@for pair in $(COVERAGE_PAIRS); do \
 		target=$${pair%%:*}; \
 		module=$${pair##*:}; \
@@ -335,8 +346,8 @@ coverage:test_diag_cov test_persist_cov test_stats_cov test_alert_cov test_ignit
 run: $(TARGET)
 	./$(TARGET)
 
-# テストターゲット: make test でtest_diag・test_persist・test_stats・test_alert・test_ignition・test_cmd・test_config・test_fixture・test_validate・test_faultmgr・test_timer・test_scheduler・test_debounce・test_can・test_dtc_status・test_can_diag・test_can_fault・test_fan_ctrl・test_fan_ecu・test_uds・test_uds_tester・test_task_stallをビルドして全て実行する
-test: $(TEST_DIAG_TARGET) $(TEST_PERSIST_TARGET) $(TEST_STATS_TARGET) $(TEST_ALERT_TARGET) $(TEST_IGNITION_TARGET) $(TEST_CMD_TARGET) $(TEST_CONFIG_TARGET) $(TEST_FIXTURE_TARGET) $(TEST_VALIDATE_TARGET) $(TEST_FAULTMGR_TARGET) $(TEST_TIMER_TARGET) $(TEST_SCHEDULER_TARGET) $(TEST_DEBOUNCE_TARGET) $(TEST_CAN_TARGET) $(TEST_DTC_STATUS_TARGET) $(TEST_CAN_DIAG_TARGET) $(TEST_CAN_FAULT_TARGET) $(TEST_FAN_CTRL_TARGET) $(TEST_FAN_ECU_TARGET) $(TEST_UDS_TARGET) $(TEST_UDS_TESTER_TARGET) $(TEST_TASK_STALL_TARGET)
+# テストターゲット: make test でtest_diag・test_persist・test_stats・test_alert・test_ignition・test_cmd・test_config・test_fixture・test_validate・test_faultmgr・test_timer・test_scheduler・test_debounce・test_can・test_dtc_status・test_can_diag・test_can_fault・test_fan_ctrl・test_meter_lamp・test_fan_ecu・test_uds・test_uds_tester・test_task_stallをビルドして全て実行する
+test: $(TEST_DIAG_TARGET) $(TEST_PERSIST_TARGET) $(TEST_STATS_TARGET) $(TEST_ALERT_TARGET) $(TEST_IGNITION_TARGET) $(TEST_CMD_TARGET) $(TEST_CONFIG_TARGET) $(TEST_FIXTURE_TARGET) $(TEST_VALIDATE_TARGET) $(TEST_FAULTMGR_TARGET) $(TEST_TIMER_TARGET) $(TEST_SCHEDULER_TARGET) $(TEST_DEBOUNCE_TARGET) $(TEST_CAN_TARGET) $(TEST_DTC_STATUS_TARGET) $(TEST_CAN_DIAG_TARGET) $(TEST_CAN_FAULT_TARGET) $(TEST_FAN_CTRL_TARGET) $(TEST_METER_LAMP_TARGET) $(TEST_FAN_ECU_TARGET) $(TEST_UDS_TARGET) $(TEST_UDS_TESTER_TARGET) $(TEST_TASK_STALL_TARGET)
 	./$(TEST_DIAG_TARGET)
 	./$(TEST_PERSIST_TARGET)
 	./$(TEST_STATS_TARGET)
@@ -355,6 +366,7 @@ test: $(TEST_DIAG_TARGET) $(TEST_PERSIST_TARGET) $(TEST_STATS_TARGET) $(TEST_ALE
 	./$(TEST_CAN_DIAG_TARGET)
 	./$(TEST_CAN_FAULT_TARGET)
 	./$(TEST_FAN_CTRL_TARGET)
+	./$(TEST_METER_LAMP_TARGET)
 	./$(TEST_FAN_ECU_TARGET)
 	./$(TEST_UDS_TARGET)
 	./$(TEST_UDS_TESTER_TARGET)
@@ -368,5 +380,5 @@ scenario: $(TARGET) $(VIRTUAL_TARGET)
 
 # クリーンターゲット: make clean で生成ファイルを削除する
 clean:
-	rm -f $(TARGET) $(VIRTUAL_TARGET) $(TEST_DIAG_TARGET) $(TEST_PERSIST_TARGET) $(TEST_STATS_TARGET) $(TEST_ALERT_TARGET) $(TEST_IGNITION_TARGET) $(TEST_CMD_TARGET) $(TEST_CONFIG_TARGET) $(TEST_FIXTURE_TARGET) $(TEST_VALIDATE_TARGET) $(TEST_FAULTMGR_TARGET) $(TEST_TIMER_TARGET) $(TEST_SCHEDULER_TARGET) $(TEST_DEBOUNCE_TARGET) $(TEST_CAN_TARGET) $(TEST_DTC_STATUS_TARGET) $(TEST_CAN_DIAG_TARGET) $(TEST_CAN_FAULT_TARGET) $(TEST_FAN_CTRL_TARGET) $(TEST_FAN_ECU_TARGET) $(TEST_UDS_TARGET) $(TEST_UDS_TESTER_TARGET) $(TEST_TASK_STALL_TARGET)
+	rm -f $(TARGET) $(VIRTUAL_TARGET) $(TEST_DIAG_TARGET) $(TEST_PERSIST_TARGET) $(TEST_STATS_TARGET) $(TEST_ALERT_TARGET) $(TEST_IGNITION_TARGET) $(TEST_CMD_TARGET) $(TEST_CONFIG_TARGET) $(TEST_FIXTURE_TARGET) $(TEST_VALIDATE_TARGET) $(TEST_FAULTMGR_TARGET) $(TEST_TIMER_TARGET) $(TEST_SCHEDULER_TARGET) $(TEST_DEBOUNCE_TARGET) $(TEST_CAN_TARGET) $(TEST_DTC_STATUS_TARGET) $(TEST_CAN_DIAG_TARGET) $(TEST_CAN_FAULT_TARGET) $(TEST_FAN_CTRL_TARGET) $(TEST_METER_LAMP_TARGET) $(TEST_FAN_ECU_TARGET) $(TEST_UDS_TARGET) $(TEST_UDS_TESTER_TARGET) $(TEST_TASK_STALL_TARGET)
 	rm -f *_cov *.gcno *.gcda *.gcov

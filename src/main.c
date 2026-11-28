@@ -172,7 +172,8 @@ static void run_can_send_fault_status(void *context) {
 /* メーターECU役（meter.c）の受信処理をSchedulerのタスクとして呼ぶための変換。void *contextを
    MeterContext *に戻す処理をmain.c（ECU間の配線）に置き、meter.cは型付きで受け取る（Phase26） */
 static void run_can_receive_fault_status(void *context) {
-    meter_receive_fault_status((MeterContext *)context);
+    /* meter.cは時計を読まないので、警告灯の始動の確認に使う今の時刻はここで渡す（Phase33） */
+    meter_receive_fault_status((MeterContext *)context, timer_get_elapsed_ms());
 }
 
 static void run_can_receive_engine_status(void *context) {

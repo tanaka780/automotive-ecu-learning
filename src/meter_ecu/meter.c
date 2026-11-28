@@ -9,6 +9,7 @@
 
 void meter_init(MeterState *state) {
     state->powered = false;
+    meter_lamp_init(&state->lamp);
 }
 
 /* イグニッションON中ならtrueを返す。OFF→ONに変わった最初の呼び出しで、受信監視状態の途絶の連続回数と
@@ -17,6 +18,8 @@ void meter_init(MeterState *state) {
 static bool meter_is_powered(MeterContext *ctx) {
     if (ctx->ignition->current != IGNITION_ON) {
         ctx->state->powered = false;
+        /* 電気が来ていないので灯は消え、次にONにしたら始動の確認からやり直す（表示はしない、Phase33） */
+        meter_lamp_init(&ctx->state->lamp);
         return false;
     }
     if (!ctx->state->powered) {
@@ -65,9 +68,16 @@ static void meter_print_fan_status(const CanFanStatus *status, CanLinkState stat
     log_print_leveled(LOG_INFO, "METER", line);
 }
 
+/* 2つの警告灯の状態を1行でコンソールに出力する（Phase33）。灯が変わったときだけ呼ぶ */
+static void meter_print_lamps(const MeterLamps *lamps) {
+    char line[32];   /* "Lamps engine=1 temp=1" が収まるサイズ */
+    (void)snprintf(line, sizeof(line), "Lamps engine=%d temp=%d", (int)lamps->engine, (int)lamps->temp);
+    log_print_leveled(LOG_INFO, "METER", line);
+}
+
 /* メーターECU役：警告灯データを受信し、Timeoutを検知して表示する（Phase20）。
    Lost/Recoveryの遷移をCanDtcRecordへ記録する（Phase21） */
-void meter_receive_fault_status(MeterContext *ctx) {
+void meter_receive_fault_status(MeterContext *ctx, uint32_t now_ms) {
     if (meter_is_powered(ctx)) {
         CanLinkState previous = ctx->can_monitor->state[CAN_MSG_FAULT_STATUS];
         CanFaultStatus status;
@@ -79,6 +89,12 @@ void meter_receive_fault_status(MeterContext *ctx) {
         }
         can_diag_check(ctx->can_dtc, CAN_MSG_FAULT_STATUS, previous, state);
         meter_print_fault_status(&status, state);
+        /* 灯は、最後に受け取った警告灯データで決める（水温の"--"表示と同じ）。途絶が確定している間は、
+           届いていたビットが今も正しいか分からないので、meter_lamp.cが2つとも点ける（Phase33） */
+        if (meter_lamp_update(&ctx->state->lamp, &ctx->can_monitor->last_fault_status,
+                              state == CAN_LINK_LOST, now_ms)) {
+            meter_print_lamps(&ctx->state->lamp.lamps);
+        }
     }
 }
 
