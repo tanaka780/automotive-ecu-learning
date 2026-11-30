@@ -71,5 +71,5 @@ make sensor_sim_virtual && python3 tools/make_viewer_data.py
 READMEの冒頭の再生画面の画像（`docs/images/viewer_comm_example.png`）の撮り直し（WSLから、Windowsに入っているEdgeを画面なしで動かして撮る。作業用のフォルダに再生画面のコピーを作り、開いたときの場面と秒だけを「通信の途切れ」の10秒目に書き換える。書き換えられなかったときは、撮らずに止まる）:
 
 ```bash
-W=$(mktemp -d) && sed 's/var scene = 0, index = 0,/var scene = 4, index = 9,/' viewer/index.html > $W/shot.html && grep -q 'var scene = 4, index = 9,' $W/shot.html && "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --window-size=1000,1180 --screenshot="$(wslpath -w $W/shot.png)" "$(wslpath -w $W/shot.html)" && cp $W/shot.png docs/images/viewer_comm_example.png
+W=$(mktemp -d) && sed 's/var scene = 0, index = 0,/var scene = 4, index = 9,/' viewer/index.html > $W/shot.html && grep -q 'var scene = 4, index = 9,' $W/shot.html && "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --window-size=1000,1510 --screenshot="$(wslpath -w $W/shot.png)" "$(wslpath -w $W/shot.html)" && cp $W/shot.png docs/images/viewer_comm_example.png
 ```

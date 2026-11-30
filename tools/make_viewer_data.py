@@ -46,11 +46,15 @@ SCENARIOS = [
     {"id": "normal", "group": "main", "title": "正常な運転", "tagline": "異常が無ければ、表示するだけ",
      "situation": "速度50km/h・温度70℃で、普段どおり走っている。",
      "anomaly": "異常ではない（普段の動き）。",
-     "response": "エンジンの見張り役は1秒ごとに速度・回転数・温度を確かめ、メーターに送る。どれも普段の範囲なので、警告も記録もしない。温度が低いのでファンは回さない。",
+     "response": "エンジンの見張り役は1秒ごとに速度・回転数・温度を確かめ、メーターに送る。どれも普段の範囲なので、警告も記録もしない。メーターは、エンジンをかけたときだけ、灯が切れていないか見せるため警告灯を3秒間すべて点ける。温度が低いのでファンは回さない。",
      "condition": "速度50km/h・回転数2000・温度70℃のまま、エンジンをかけて20秒動かす。",
      "files": {"fixture.txt": fixture()},
+     # 警告灯の出来事（始動の確認、Phase33）にも「警告」が入るので、出ないことを確かめる言葉は、危険な値・ありえない値・
+     # センサーの異常の判断と、確認の後に灯を点けること（「を点けた（」）に絞る
      "expect": [("start", None, "起動時の自己点検：合格"), ("sec", 1, "エンジンをかけた"),
-                ("not", None, "警告"), ("not", None, "異常"), ("not", None, "ファンを回し始めた"),
+                ("sec", 1, "警告灯を3秒間すべて点けた"), ("sec", 4, "確認が終わった。2つの警告灯を消した"),
+                ("not", None, "危険な値"), ("not", None, "ありえない値"), ("not", None, "センサーを異常と判断"),
+                ("not", None, "を点けた（"), ("not", None, "ファンを回し始めた"),
                 ("end", None, "温度センサーの記録：記録なし"), ("end", None, "オーバーヒートの記録：記録なし")]},
     {"id": "fan", "group": "main", "title": "冷却ファンの動き", "tagline": "熱ければ回し、冷えたら止める",
      "situation": "夏の渋滞で、エンジンの温度が上がったり下がったりする。",
@@ -70,11 +74,11 @@ SCENARIOS = [
     {"id": "overheat", "group": "main", "title": "オーバーヒート", "tagline": "本当の高温を知らせる",
      "situation": "重い荷物を積んで坂道を登り続け、エンジンが本当に熱くなる。温度センサーは壊れていない。",
      "anomaly": "温度が危険な高さ（110℃超え）になる。",
-     "response": "ありうる値なので本当の温度として扱い、置き換えない。警告して記録し、メーターに高温の警告を出す。ファンは本当の温度で回す。温度が下がれば、高温の警告を消す。",
+     "response": "ありうる値なので本当の温度として扱い、置き換えない。警告して記録し、メーターは水温警告灯を点ける。ファンは本当の温度で回す。温度が下がれば、高温の警告を消す。",
      "condition": "温度を70℃→4秒目100℃→7秒目118℃→13秒目91℃→16秒目80℃に変える。",
      "files": {"fixture.txt": fixture(extra="TEMP@4=100\nTEMP@7=118\nTEMP@13=91\nTEMP@16=80\n")},
-     "expect": [("sec", 4, "ファンを回し始めた"), ("sec", 7, "温度が危険な値"), ("sec", 7, "メーター：高温の警告を表示"),
-                ("sec", 13, "メーター：高温の警告を消した"), ("sec", 16, "ファンを止めた"), ("end", None, "オーバーヒートの記録：過去に異常")]},
+     "expect": [("sec", 4, "ファンを回し始めた"), ("sec", 7, "温度が危険な値"), ("sec", 7, "メーター：水温警告灯を点けた（高温の知らせ）"),
+                ("sec", 13, "メーター：水温警告灯を消した"), ("sec", 16, "ファンを止めた"), ("end", None, "オーバーヒートの記録：過去に異常")]},
     {"id": "comm", "group": "main", "title": "通信の途切れ", "tagline": "連絡が届かなくても安全側に動く",
      "situation": "エンジンの見張り役の不具合で、「速度・回転数・温度」の連絡だけが送られてこなくなる。",
      "anomaly": "「速度・回転数・温度」の連絡が届かない。",
@@ -96,12 +100,13 @@ SCENARIOS = [
     {"id": "overheat_fault", "group": "other", "title": "オーバーヒート中の温度センサーの異常",
      "situation": "エンジンが本当に熱くなっている途中で、温度センサーの配線がつながってしまい（ショート）、ありえない値（255℃）を出す。しばらくして直る。",
      "anomaly": "温度が危険な高さ（115℃）の途中で、温度センサーがありえない値になる。",
-     "response": "高温の警告は、壊れる前の高温で判断して残す。センサーの異常の間、メーターは温度を「--」と表示し、ファンを回し続ける。ありうる値（115℃）が3回続けば、高温のままでも回復と判断する。",
+     "response": "高温の知らせ（水温警告灯）は、壊れる前の高温で判断して残す。センサーの異常は、エンジン警告灯でも知らせる。センサーの異常の間、メーターは温度を「--」と表示し、ファンを回し続ける。ありうる値（115℃）が3回続けば、高温のままでも回復と判断する。",
      "condition": "温度を115℃→4秒目にショート（255℃）→12秒目115℃に変える。",
      "files": {"fixture.txt": fixture(temp=115, extra="TEMP@4=SHORT\nTEMP@12=115\n")},
-     "expect": [("sec", 1, "メーター：高温の警告を表示"), ("sec", 4, "温度がありえない値"),
+     "expect": [("sec", 4, "水温警告灯は点けたまま"), ("sec", 4, "温度がありえない値"),
                 ("sec", 6, "温度のありえない値が3回続いた"), ("sec", 6, "温度を「--」と表示"),
-                ("sec", 14, "温度がありうる値に戻った"), ("not", None, "高温の警告を消した"), ("not", None, "ファンを止めた")]},
+                ("sec", 6, "エンジン警告灯を点けた（センサーの異常の知らせ）"), ("sec", 14, "エンジン警告灯を消した"),
+                ("sec", 14, "温度がありうる値に戻った"), ("not", None, "水温警告灯を消した"), ("not", None, "ファンを止めた")]},
     {"id": "fault_from_start", "group": "other", "title": "最初から温度センサーの異常",
      "situation": "エンジンをかけたときから温度センサーの配線が切れていて、しばらくして直る。直ったときには、エンジンが熱くなっている。",
      "anomaly": "温度センサーが最初からありえない値（0℃）を出し、直ったときには100℃になっている。",
@@ -113,11 +118,13 @@ SCENARIOS = [
     {"id": "faultlink", "group": "other", "title": "警告灯の連絡の途切れ",
      "situation": "エンジンの見張り役の不具合で、警告灯の連絡だけが送られてこなくなる。",
      "anomaly": "警告灯の連絡（0.2秒ごと）が届かない。",
-     "response": "3回続けて届かなければ途切れと判断して記録し、ファン係は安全のためファンを回す。メーターは、届いた温度が本当の値か分からないので「--」と表示する。届くようになれば回復と判断する。",
+     "response": "3回続けて届かなければ途切れと判断して記録し、ファン係は安全のためファンを回す。メーターは、届いた温度が本当の値か分からないので「--」と表示し、異常が無いと確かめられないので警告灯を2つとも点ける。届くようになれば回復と判断する。",
      "condition": "温度は70℃のまま。5.5〜10.5秒の間、警告灯の連絡を止める。",
      "files": {"fixture.txt": fixture(), "can_fault.txt": can_fault("DROP", "FAULT_STATUS")},
      "expect": [("sec", 7, "メーター：警告灯の連絡を受け取れなくなった"), ("sec", 7, "安全のためファンを回し始めた"),
-                ("sec", 12, "メーター：警告灯の連絡を受け取れるようになった"), ("sec", 12, "ファンを止めた")]},
+                ("sec", 7, "2つの警告灯を点けた（連絡が届かず"),
+                ("sec", 12, "メーター：警告灯の連絡を受け取れるようになった"), ("sec", 12, "ファンを止めた"),
+                ("sec", 12, "2つの警告灯を消した")]},
     {"id": "corrupt", "group": "other", "title": "ありえない値の連絡",
      "situation": "送る側（エンジンの見張り役）の故障で、ありえない値が送られてくる。",
      "anomaly": "「速度・回転数・温度」の連絡に、ありえない値（範囲外）が入っている。",
@@ -200,6 +207,7 @@ SCENARIOS = [
      "files": {"fixture.txt": fixture(temp=97, extra="IGNITION@5=OFF\nIGNITION@8=ON\nIGNITION@18=OFF\n")},
      "stdin": "hello\n",
      "expect": [("sec", 5, "エンジンを切った"), ("sec", 8, "エンジンをかけた"), ("sec", 8, "ファンを回し始めた"),
+                ("sec", 8, "警告灯を3秒間すべて点けた"), ("sec", 11, "確認が終わった"),
                 ("sec", 18, "エンジンを切った"), ("end", None, "知らない命令")]},
     {"id": "inspection", "group": "main", "title": "整備工場での点検", "tagline": "記録を残し、整備工場で消す",
      "situation": "修理の後、整備士が点検用の機械をつなぎ、故障の記録を消す。",
@@ -238,9 +246,9 @@ STALL_TASK_NAMES = {"FAN_RX_FAULT_STATUS": "ファンを回すかを決める処
 # ファン係が、処理が止まったと判断した・また動き出したと判断したときのログ（fan_ecu.c、Phase32）。
 # 値は（画面に出す文、止まっている見張りの名前、止まったならTrue）
 FAN_STALL_TEXTS = {
-    "[FAN] No decision for too long": ("ファン係：1秒より長く判断していない → ファンを回すかを決める処理が止まっていると判断", "decision", True),
+    "[FAN] No decision for too long": ("ファン係：1秒より長く判断していない → 判断の処理が止まっていると判断", "decision", True),
     "[FAN] Decision resumed": ("ファン係：判断が再開した", "decision", False),
-    "[FAN] No new temp for too long": ("ファン係：新しい温度が4秒より長く届かない → 温度を受け取る処理が止まっていると判断", "temp", True),
+    "[FAN] No new temp for too long": ("ファン係：新しい温度が4秒より長く届かない → 受け取る処理が止まっていると判断", "temp", True),
     "[FAN] New temp received again": ("ファン係：新しい温度をまた受け取った", "temp", False),
 }
 START_TEXTS = {
@@ -310,6 +318,62 @@ def fan_event_text(reason):
     return "ファンを回し始めた"
 
 
+LAMP_NAMES = {"engine": "エンジン警告灯", "temp": "水温警告灯"}
+LAMP_CHECK_SEC = 3   # エンジンをかけてから警告灯をすべて点けておく秒数（meter_lamp.hのMETER_LAMP_CHECK_MSと同じ、Phase33）
+
+
+def lamp_names(keys):
+    # 字幕の1行に収まるよう、2つとものときは短く書く
+    return "2つの警告灯" if len(keys) == 2 else LAMP_NAMES[keys[0]]
+
+
+def merge_link_events(f):
+    """同じ秒に、メーターとファン係が同じ連絡の途切れ・回復を出したら、1つの文にまとめる（字幕の行数を抑えるため）。
+    まとめた文もメーターの文で始まるので、メーターの文を探す照らし合わせはそのまま使える"""
+    for t in list(f["events"]):
+        if t.startswith("ファン係：") and "の連絡を受け取れ" in t and "メーター：" + t[len("ファン係："):] in f["events"]:
+            f["events"].remove(t)
+            j = f["events"].index("メーター：" + t[len("ファン係："):])
+            f["events"][j] += "（ファン係も）"
+
+
+def lamp_events(f):
+    """1秒分の警告灯の出来事の文を決め、始動の確認の間かをメーターの情報に足す（Phase33）。
+
+    メーターは灯が変わったときだけ[METER] Lampsの行を出すので、行が出ない秒でも、確認が終わる秒
+    （エンジンをかけた秒から3秒後）に灯が残っていれば、点けたままにした理由を文にする。"""
+    on_sec = f.pop("_on_sec", None)
+    in_check = on_sec is not None and f["sec"] - on_sec < LAMP_CHECK_SEC
+    check_end = on_sec is not None and f["sec"] - on_sec == LAMP_CHECK_SEC
+    if f.get("meter") is not None:
+        f["meter"]["checking"] = in_check
+    changes = f.pop("_lamps", [])
+    for i, old, new, link_lost, notice in changes:
+        turned_on = [k for k in ("engine", "temp") if new[k] and not old[k]]
+        turned_off = [k for k in ("engine", "temp") if old[k] and not new[k]]
+        if in_check and len(turned_on) == 2:
+            f["events"][i] = "メーター：エンジンをかけたので、警告灯を3秒間すべて点けた（灯の確認）"
+            continue
+        parts = []
+        if turned_off:
+            parts.append(lamp_names(turned_off) + "を消した")
+        if turned_on:
+            if link_lost:
+                why = "連絡が届かず、異常が無いと確かめられない"
+            else:
+                why = "・".join(w for k, w in (("engine", "センサーの異常の知らせ"), ("temp", "高温の知らせ")) if k in turned_on)
+            parts.append(lamp_names(turned_on) + f"を点けた（{why}）")
+        still = [k for k in ("engine", "temp") if new[k] and old[k]]
+        if check_end and still:
+            parts.append(lamp_names(still) + "は点けたまま")
+        f["events"][i] = "メーター：" + ("確認が終わった。" if check_end else "") + "。".join(parts)
+    # 確認が終わる秒に灯が変わらなかった（知らせがあって点けたまま）ときも、そのことを文にする
+    if check_end and not changes and f.get("meter") is not None:
+        still = [k for k in ("engine", "temp") if f["meter"]["warn"][k]]
+        if still:
+            f["events"].append("メーター：確認が終わった。" + lamp_names(still) + "は知らせに合わせて点けたまま")
+
+
 def parse(lines):
     """出力を1秒ごとの画面の情報（frames）、起動時の出来事（start）、終了時の記録（records）と出来事（end）にまとめる。
 
@@ -320,10 +384,13 @@ def parse(lines):
     その理由を「処理の停止」とする（Phase32）。"""
     frames, start, records, end = [], [], [], []
     # temp_unknownは、水温センサーの異常の間にメーターが温度を「--」と表示しているか（Phase27）。
-    # lampsのoverheatは、警告灯の連絡の高温の通知（Phase27）
+    # noticeは、警告灯の連絡で届いた中身（センサー別の異常の判断と、高温の知らせ。overheatはPhase27）。
+    # warnは、メーターがそれを見て決めた警告灯（[METER] Lampsの行、Phase33）。画面の灯はwarnだけを使う
     meter = {"speed": None, "rpm": None, "temp": None, "temp_unknown": False,
-             "lamps": {"speed": False, "rpm": False, "temp": False, "overheat": False},
+             "notice": {"speed": False, "rpm": False, "temp": False, "overheat": False},
+             "warn": {"engine": False, "temp": False}, "checking": False,
              "links": {"EngineStatus": "OK", "FaultStatus": "OK", "FanStatus": "OK"}, "fan": None}
+    on_sec = None   # 最後にエンジンをかけたサンプル（警告灯の始動の確認の起点、Phase33）
     fan_on = False
     fan_lost = set()
     fan_stalled = set()   # ファン係が止まっていると判断している処理（"decision"・"temp"、Phase32）
@@ -334,7 +401,7 @@ def parse(lines):
         m = re.match(r"\[Sample (\d+)\]", line)
         if m:
             phase = "samples"
-            frame = {"sec": int(m.group(1)), "ign": None, "sensor": None, "events": []}
+            frame = {"sec": int(m.group(1)), "ign": None, "sensor": None, "events": [], "_on_sec": on_sec}
             frames.append(frame)
             continue
         # 終了時の出力は統計から始まる。エンジンが一度もONにならなかった実行では、統計の代わりに"No data"が出る
@@ -366,6 +433,9 @@ def parse(lines):
                 fan_on = False
         elif line == "[IGN] OFF -> ON":
             frame["events"].append("エンジンをかけた")
+            on_sec = frame["sec"]
+            frame["_on_sec"] = on_sec
+            meter["warn"] = {"engine": False, "temp": False}   # OFFの間に消えていた灯から始める（meter.cと同じ）
             # かけ直すと、エンジン監視ECUは記録の前回の状態を戻し、異常が続いていても数え直す（main.cと同じ）
             prev_levels.clear()
             # ファン係も連絡の途切れの状態を戻す（fan_ecu.cのfan_ecu_is_poweredが受信監視状態の途絶の状態を戻すのと同じ。
@@ -415,11 +485,16 @@ def parse(lines):
             meter["links"]["EngineStatus"] = "LOST" if "[LOST]" in line else "OK"
         elif line.startswith("[METER] FaultStatus["):
             v = dict(re.findall(r"(\w+)=(\d+)", line))
-            lamps = {k: v[k] == "1" for k in ("speed", "rpm", "temp", "overheat")}
-            if lamps["overheat"] != meter["lamps"]["overheat"]:
-                frame["events"].append("メーター：高温の警告を表示" if lamps["overheat"] else "メーター：高温の警告を消した")
-            meter["lamps"] = lamps
+            meter["notice"] = {k: v[k] == "1" for k in ("speed", "rpm", "temp", "overheat")}
             meter["links"]["FaultStatus"] = "LOST" if "[LOST]" in line else "OK"
+        elif line.startswith("[METER] Lamps "):
+            # メーターが灯を変えた瞬間（Phase33）。文は、始動の確認の何秒目かが分かってから決めるので、場所と中身だけ取っておく
+            v = dict(re.findall(r"(\w+)=(\d)", line))
+            new = {"engine": v["engine"] == "1", "temp": v["temp"] == "1"}
+            frame.setdefault("_lamps", []).append((len(frame["events"]), meter["warn"], new,
+                                                   meter["links"]["FaultStatus"] == "LOST", dict(meter["notice"])))
+            frame["events"].append("")
+            meter["warn"] = new
         elif line.startswith("[METER] FanStatus["):
             meter["fan"] = line.endswith("fan=1")
             meter["links"]["FanStatus"] = "LOST" if "[LOST]" in line else "OK"
@@ -466,7 +541,7 @@ def parse(lines):
                 reason = "stall"
             elif fan_lost:
                 reason = "link lost"
-            elif meter["lamps"]["temp"]:
+            elif meter["notice"]["temp"]:
                 reason = "temp sensor fault"
             elif "temp" in fan_stalled:
                 reason = "stall"
@@ -487,10 +562,12 @@ def parse(lines):
             else:
                 # 警告が出ない理由は2つありうる：センサーを異常と判断中（置き換えた値で判断する）か、
                 # 警告の境目（ALERT_*）が危険の境目（STATUS_*_CRIT）より高く設定されているか
-                degraded = f.get("meter") is not None and f["meter"]["lamps"][name.lower()]
-                reason = "センサーの異常と判断中で、置き換えた値で判断するため" if degraded else "警告の境目を超えていないため"
+                degraded = f.get("meter") is not None and f["meter"]["notice"][name.lower()]
+                reason = "異常と判断中は置き換えた値で見るため" if degraded else "警告の境目を超えていないため"
                 text += ("" if was_bad else "異常として記録し、") + f"警告は出さない（{reason}）"
             f["events"][i] = text
+        lamp_events(f)
+        merge_link_events(f)
         if f["ign"] == "OFF":
             f["meter"] = None
             f["fan"] = {"on": False, "reason": None}
