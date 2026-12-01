@@ -72,11 +72,13 @@ static bool fan_ecu_sent_after(uint32_t a, uint32_t b) {
    差し替え後の水温（25℃）を確定前の通知（正常）と組み合わせたり、確定中に受け取った25℃を復帰後の通知（正常）と
    組み合わせたりしうる。そこで、水温1つごとに、それより後に送られた最初の警告灯データで使えるかを1回だけ決める。
    エンジン監視ECUは確定異常の判定を水温の送信より先に行うので、水温より後に送られた警告灯データは、
-   その水温が差し替え後かどうかを必ず反映している */
+   その水温が差し替え後かどうかを必ず反映している。
+   見るのは、中身が正しかった最後の警告灯データの送信時刻（Phase34）。データ長かCRCが合わずに捨てたフレームの
+   時刻で決めると、捨てる前の古いビットで水温を使えると判断してしまうため */
 static void fan_ecu_judge_temp(FanEcuContext *ctx, const CanFaultStatus *fault) {
     FanEcuState *st = ctx->state;
     if (st->has_valid_temp && (!st->temp_judged)
-        && fan_ecu_sent_after(ctx->can_monitor->last_seen_timestamp_ms[CAN_MSG_FAULT_STATUS], st->temp_sent_ms)) {
+        && fan_ecu_sent_after(ctx->can_monitor->last_valid_timestamp_ms[CAN_MSG_FAULT_STATUS], st->temp_sent_ms)) {
         st->temp_judged = true;
         st->temp_usable = !fault->fault_temp;
     }

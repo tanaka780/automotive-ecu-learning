@@ -20,6 +20,10 @@
 #define FAULTMGR_SAFE_RPM   800   /* アイドリング相当 [rpm] */
 #define FAULTMGR_SAFE_TEMP  25    /* 常温相当 [℃] */
 
+/* 警告灯データを送ってよい、最後の判断からの時間の上限 [ms]（Phase34）。判断はサンプルの周期（1000ms）ごとなので、
+   それに実時間版で判断が遅れる分の余裕（500ms）を足した。超えたら警告灯データを送らず、受け取る側に途絶として伝える */
+#define FAULTMGR_DECISION_STALE_MS 1500U
+
 /* センサ1つ分の確定状態：まだ確定した異常が無いか、Debounceで確定し縮退動作中か */
 typedef enum {
     FAULT_NORMAL = 0,
@@ -36,6 +40,11 @@ typedef struct {
     VehicleSensorData last_valid;
     bool       out_of_range[SENSOR_COUNT];   /* 今回の値が値域外か（faultmgr_checkが書き、差し替えで読む） */
     bool       overheat;   /* 高温の通知を出しているか（Phase33。切るときに前回の判断が要るため、判断の状態として持つ） */
+    /* 最後に判断した時刻（Phase34）。警告灯データの送信は判断とは別のタスクなので、判断が止まっても
+       止まる前の状態を送り続けてしまう。送る前にこの時刻で古さを確かめる */
+    bool       decided;          /* 初期化してから一度でも判断したか */
+    uint32_t   decided_ms;       /* 最後に判断した時刻（faultmgr_mark_decidedに渡された値） */
+    bool       decision_stale;   /* 前回の確かめで古かったか（古くなった・戻った瞬間だけログを出すため） */
 } FaultManager;
 
 /* 状態を初期値（FAULT_NORMAL、カウンタ0）にリセットする */
@@ -65,5 +74,13 @@ void faultmgr_check_overheat(FaultManager *fm, const ConfigData *config);
 
 /* 最後にfaultmgr_check_overheatで決めた、高温の通知を出すかを返す（Phase33） */
 bool faultmgr_is_overheat(const FaultManager *fm);
+
+/* 1サンプルの判断（faultmgr_check・faultmgr_check_overheat）を終えた時刻now_msを覚える（Phase34）。
+   このファイルは時計を読まないので、時刻は呼び出し側（main.c）が渡す */
+void faultmgr_mark_decided(FaultManager *fm, uint32_t now_ms);
+
+/* now_msの時点で、最後の判断からFAULTMGR_DECISION_STALE_MS以内ならtrueを返す（Phase34）。
+   まだ一度も判断していなければfalse。古くなった瞬間と、また新しくなった瞬間だけログを出す */
+bool faultmgr_decision_is_fresh(FaultManager *fm, uint32_t now_ms);
 
 #endif /* FAULTMGR_H */

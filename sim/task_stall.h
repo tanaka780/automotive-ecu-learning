@@ -13,7 +13,11 @@
 typedef enum {
     TASK_STALL_NONE = 0,
     TASK_STALL_FAN_RX_FAULT_STATUS,    /* ファン制御ECU役の警告灯データの受信（200ms周期） */
-    TASK_STALL_FAN_RX_ENGINE_STATUS    /* ファン制御ECU役のゲージデータの受信（1000ms周期） */
+    TASK_STALL_FAN_RX_ENGINE_STATUS,   /* ファン制御ECU役のゲージデータの受信（1000ms周期） */
+    /* エンジン監視ECU役のサンプルの処理（1000ms周期、Phase34）。センサの更新・判断・ゲージデータの送信を
+       まとめて止める。警告灯データの送信は別のタスクなので止まらない。止めている間はサンプルの番号が進まないので、
+       実行は止めた時間の分だけ長くなる */
+    TASK_STALL_ENGINE_SAMPLE
 } TaskStallTarget;
 
 /* 指定した期間だけ、タスクを呼ばない設定（Phase32）。can_fault.cが送信をラップするのと同じく、
@@ -31,7 +35,7 @@ typedef struct {
 void task_stall_init(TaskStallConfig *cfg);
 
 /* 指定したファイルをKEY=VALUE形式（TARGET=FAN_RX_FAULT_STATUS/FAN_RX_ENGINE_STATUS, START_MS=, END_MS=）で
-   読み込む。TARGETが正しく指定されていればcfgに反映してtrueを返す。ファイルが無い場合は何も表示せず
+   読み込む（TARGET=ENGINE_SAMPLEはPhase34）。TARGETが正しく指定されていればcfgに反映してtrueを返す。ファイルが無い場合は何も表示せず
    （uds_tester.cと同じ。ファイルを置かない実行の出力を変えないため）、cfgを初期値のままfalseを返す。
    START_MSとEND_MSの大小関係はチェックしない（can_fault.cと同じ） */
 bool task_stall_load(TaskStallConfig *cfg, const char *filename);

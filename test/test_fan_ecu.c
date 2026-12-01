@@ -52,8 +52,9 @@ static void receive_engine(uint8_t temp) {
 static void receive_fault(uint8_t bits) {
     CanFrame *f = &bus.frames[CAN_MSG_FAULT_STATUS];
     f->id      = CAN_ID_FAULT_STATUS;
-    f->dlc     = 1U;
+    f->dlc     = CAN_FAULT_STATUS_DLC;
     f->data[0] = bits;
+    f->data[1] = can_crc8(&f->data[0], 1U);   /* Phase34 */
     f->timestamp_ms = now_ms++;
     f->valid   = true;
     fan_ecu_receive_fault_status(&ctx, clock_ms);
@@ -271,8 +272,9 @@ static void test_send_after_ignition_cycle(void) {
 static void write_fault(uint8_t bits) {
     CanFrame *f = &bus.frames[CAN_MSG_FAULT_STATUS];
     f->id      = CAN_ID_FAULT_STATUS;
-    f->dlc     = 1U;
+    f->dlc     = CAN_FAULT_STATUS_DLC;
     f->data[0] = bits;
+    f->data[1] = can_crc8(&f->data[0], 1U);   /* Phase34 */
     f->timestamp_ms = now_ms++;
     f->valid   = true;
 }
@@ -289,6 +291,22 @@ static void test_no_off_at_fault_confirmation(void) {
     TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "確定前の通知と差し替え後の水温の組み合わせでOFFにしない");
     receive_fault(CAN_FAULT_BIT_TEMP);
     TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "確定の通知を受けてもONのまま");
+}
+
+/* 水温センサの確定の後に送られた警告灯データが途中で化け、CRCが合わずに捨てられても、捨てる前の古いビット（正常）で
+   差し替え後の水温（25℃）を使えると判断しない（Phase34）。捨てたフレームの送信時刻で判断していたときはOFFになった */
+static void test_no_off_with_corrupted_fault_status(void) {
+    receive_engine(95U);
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "前提: 95℃でON");
+    receive_engine(25U);                  /* 確定の後に送られた、差し替え後の水温 */
+    write_fault(CAN_FAULT_BIT_TEMP);      /* 確定を知らせる警告灯データが… */
+    bus.frames[CAN_MSG_FAULT_STATUS].data[0] ^= CAN_FAULT_BIT_TEMP;   /* …途中で化けて、CRCが合わなくなる */
+    fan_ecu_receive_fault_status(&ctx, clock_ms);
+    TEST_ASSERT_FALSE_MESSAGE(state.temp_judged, "捨てたフレームでは水温を使えるか決めない");
+    TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "差し替え後の水温でOFFにしない");
+    receive_fault(CAN_FAULT_BIT_TEMP);
+    TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "次の正しい警告灯データで確定異常としてON");
 }
 
 /* 水温センサの復帰の瞬間：実際の並びでは、復帰後の警告灯データ（正常）を、復帰後の水温より先に受信する。
@@ -459,6 +477,7 @@ int main(void) {
     RUN_TEST(test_stale_decision_from_ignition_on);
     RUN_TEST(test_no_stale_decision_while_fault_status_lost);
     RUN_TEST(test_decision_resumes_after_stale);
+    RUN_TEST(test_no_off_with_corrupted_fault_status);
 
     return UNITY_END();
 }

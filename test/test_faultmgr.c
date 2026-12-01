@@ -366,6 +366,27 @@ static void test_speed_rpm_out_of_range_use_last_valid(void) {
 
 /* 判断に使える水温は、値域内なら今回の値、値域外なら確定の前も後も直前の値域内の値で、
    フェイルセーフ値に差し替わらないことを確認する（Phase27） */
+/* 判断の古さ（Phase34）：まだ判断していなければ古い。最後の判断から上限ちょうどまでは新しく、超えたら古い。
+   時刻が一周をまたいでも経過時間で比べる。初期化すると、また判断するまで古い */
+static void test_decision_freshness(void) {
+    FaultManager fm;
+    faultmgr_init(&fm);
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_decision_is_fresh(&fm, 0U), "まだ判断していなければ送らない");
+
+    faultmgr_mark_decided(&fm, 1000U);
+    TEST_ASSERT_TRUE_MESSAGE(faultmgr_decision_is_fresh(&fm, 1000U + FAULTMGR_DECISION_STALE_MS), "上限ちょうどは新しい");
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_decision_is_fresh(&fm, 1001U + FAULTMGR_DECISION_STALE_MS), "上限を超えたら古い");
+    faultmgr_mark_decided(&fm, 3000U);
+    TEST_ASSERT_TRUE_MESSAGE(faultmgr_decision_is_fresh(&fm, 3200U), "また判断したら新しい");
+
+    faultmgr_mark_decided(&fm, 0xFFFFFF00U);
+    TEST_ASSERT_TRUE_MESSAGE(faultmgr_decision_is_fresh(&fm, 0xFFFFFF00U + FAULTMGR_DECISION_STALE_MS), "一周をまたいでも上限ちょうどは新しい");
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_decision_is_fresh(&fm, 0xFFFFFF01U + FAULTMGR_DECISION_STALE_MS), "一周をまたいでも超えたら古い");
+
+    faultmgr_init(&fm);
+    TEST_ASSERT_FALSE_MESSAGE(faultmgr_decision_is_fresh(&fm, 3200U), "初期化（かけ直し）の後は、判断するまで送らない");
+}
+
 static void test_usable_temperature(void) {
     FaultManager fm;
     faultmgr_init(&fm);
@@ -444,6 +465,7 @@ int main(void) {
     RUN_TEST(test_last_valid_updates_while_degraded);
     RUN_TEST(test_speed_rpm_out_of_range_use_last_valid);
     RUN_TEST(test_usable_temperature);
+    RUN_TEST(test_decision_freshness);
     RUN_TEST(test_overheat_keeps_until_lower_threshold);
     RUN_TEST(test_overheat_kept_while_sensor_broken);
 

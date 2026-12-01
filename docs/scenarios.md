@@ -232,8 +232,10 @@ ECUソフトウェアシミュレータとして完成させるために必要�
 - メーターECUは、ファン状態の途絶が確定するとファン制御ECUの異常として記録・表示する
 - 警告灯データの途絶中は、メーターECUは水温を「--」と表示する（届いた水温が本当の値か、差し替えた常温かが分からないため）。ファン制御ECUは途絶中に届いた水温を使わず、回復後は途絶前の判断の続きから判断する
 - 実行の途中でエンジンを切ってかけ直すと、受信するECUも起動したときと同じく途絶の判断をやり直す（切る前に受け取れなかった回数を足さない。途絶のままかけ直し、途絶が続いていれば、もう1回数える）
+- 警告灯データのデータ長かCRCが合わないフレーム（途中で化けたもの）は、中身を使わず、届かなかったときと同じく数える。1回だけなら直前の正しい値のままで、3回続いたら途絶として扱う（Phase34）
+- エンジン監視ECUの判断が止まり、最後の判断から1.5秒を超えると、エンジン監視ECUは警告灯データを送るのをやめる。受け取る側は警告灯データの途絶として扱い、メーターは灯を2つとも点けて水温を「--」と表示し、ファン制御ECUはファンをONにする（Phase34）
 
-備考：`can_fault.txt`が無ければ、イグニッションON/OFFの仕組み上送受信が同時に止まり・復帰するためTimeout/Invalid Dataは自然発生しない（Phase22のFault Injectionで初めて`make run`上で再現できる）。Invalid Data注入（`MODE=CORRUPT`）はEngineStatusのみ対応する。FaultStatus・FanStatusはビットフラグのみでInvalid Data判定ロジックが無いため対象外で、`MODE=CORRUPT`と`TARGET=FAULT_STATUS`・`TARGET=FAN_STATUS`の組み合わせは無効として注入なし扱いになる。ファン状態の途絶（`MODE=DROP`+`TARGET=FAN_STATUS`、Phase26）は`make run`で再現できる（Phase22拡張バックログ）。かけ直したときの途絶の判断のやり直しは、`make scenario`（`test_power_cycle.py`、仮想時間版）で自動検証している。警告灯データの途絶中のメーターの水温の表示も、`make scenario`（`test_fault_occurrence.py`、仮想時間版）で自動検証している
+備考：`can_fault.txt`が無ければ、イグニッションON/OFFの仕組み上送受信が同時に止まり・復帰するためTimeout/Invalid Dataは自然発生しない（Phase22のFault Injectionで初めて`make run`上で再現できる）。Invalid Data注入（`MODE=CORRUPT`）はEngineStatusのみ対応する。FaultStatus・FanStatusはビットフラグのみでInvalid Data判定ロジックが無いため対象外で、`MODE=CORRUPT`と`TARGET=FAULT_STATUS`・`TARGET=FAN_STATUS`の組み合わせは無効として注入なし扱いになる。ファン状態の途絶（`MODE=DROP`+`TARGET=FAN_STATUS`、Phase26）は`make run`で再現できる（Phase22拡張バックログ）。かけ直したときの途絶の判断のやり直しは、`make scenario`（`test_power_cycle.py`、仮想時間版）で自動検証している。警告灯データの途絶中のメーターの水温の表示も、`make scenario`（`test_fault_occurrence.py`、仮想時間版）で自動検証している。Phase34で警告灯データにCRCとデータ長の確かめを足したが、`MODE=CORRUPT`は送る前の値を差し替えるので、警告灯データの破損は、送った後のバスの上でビットを反転させる`MODE=FLIP`で起こす。この破損と、エンジン監視ECUのサンプルの処理の停止（`task_stall.txt`の`TARGET=ENGINE_SAMPLE`）は、`make scenario`（`test_engine_stall_and_corruption.py`、仮想時間版）で自動検証している
 
 ---
 

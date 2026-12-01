@@ -30,6 +30,7 @@ void can_bus_init(CanBus *bus) {
 void can_monitor_init(CanMonitor *mon) {
     for (int i = 0; i < (int)CAN_MSG_COUNT; i++) {
         mon->last_seen_timestamp_ms[i] = 0U;
+        mon->last_valid_timestamp_ms[i] = 0U;
         mon->bad_count[i]              = 0U;
         mon->good_count[i]             = 0U;
         mon->state[i]                  = CAN_LINK_OK;
@@ -69,6 +70,23 @@ void can_send_engine_status(CanBus *bus, const VehicleSensorData *data) {
     frame->valid        = true;
 }
 
+/* 1バイトずつ上位のビットから割り、多項式0x1Dで余りを取る（Phase34）。表を使わない書き方にして、
+   1ビットずつの計算が追えるようにする */
+uint8_t can_crc8(const uint8_t *data, uint8_t len) {
+    uint8_t crc = 0xFFU;
+    for (uint8_t i = 0U; i < len; i++) {
+        crc ^= data[i];
+        for (uint8_t bit = 0U; bit < 8U; bit++) {
+            if ((crc & 0x80U) != 0U) {
+                crc = (uint8_t)((uint8_t)(crc << 1) ^ 0x1DU);
+            } else {
+                crc = (uint8_t)(crc << 1);
+            }
+        }
+    }
+    return (uint8_t)(crc ^ 0xFFU);
+}
+
 /* エンジンECU役：statusのセンサ別の確定異常フラグと高温の通知をビット詰めし、警告灯データとしてbusへ書く */
 void can_send_fault_status(CanBus *bus, const CanFaultStatus *status) {
     uint8_t flags = 0U;
@@ -79,8 +97,9 @@ void can_send_fault_status(CanBus *bus, const CanFaultStatus *status) {
 
     CanFrame *frame = &bus->frames[CAN_MSG_FAULT_STATUS];
     frame->id           = CAN_ID_FAULT_STATUS;
-    frame->dlc          = 1U;
+    frame->dlc          = CAN_FAULT_STATUS_DLC;
     frame->data[0]      = flags;
+    frame->data[1]      = can_crc8(&frame->data[0], 1U);   /* 途中で化けたことを受け取る側が見つけるため（Phase34） */
     frame->timestamp_ms = timer_get_elapsed_ms();
     frame->valid        = true;
 }
@@ -113,6 +132,7 @@ CanLinkState can_receive_engine_status(CanMonitor *mon, const CanBus *bus, CanEn
                       && validate_in_range(SENSOR_TEMP, (int)temp);
 
         if (is_valid_data) {
+            mon->last_valid_timestamp_ms[CAN_MSG_ENGINE_STATUS] = frame->timestamp_ms;   /* Phase34 */
             mon->last_engine_status.speed       = speed;
             mon->last_engine_status.rpm         = rpm;
             mon->last_engine_status.temperature = temp;
@@ -137,21 +157,29 @@ CanLinkState can_receive_engine_status(CanMonitor *mon, const CanBus *bus, CanEn
 }
 
 /* メーターECU役：busから最新の警告灯データを読み、Timeoutを検知してmonを更新する。
-   ビットフラグ自体は値域チェックの対象にならないため、Invalid Dataの判定はゲージデータのみ行う */
+   ビットフラグ自体は値域チェックの対象にならないため、中身の確かめはデータ長とCRCで行う（Phase34）。
+   合わないフレームは中身を使わず（直前の正しい値のまま）、届かなかったときと同じく数えるので、
+   1回だけなら途絶にならず、3回続いたら途絶として確定する */
 CanLinkState can_receive_fault_status(CanMonitor *mon, const CanBus *bus, CanFaultStatus *out) {
     const CanFrame *frame = &bus->frames[CAN_MSG_FAULT_STATUS];
     bool is_new = frame->valid && (frame->timestamp_ms != mon->last_seen_timestamp_ms[CAN_MSG_FAULT_STATUS]);
+    bool is_valid_data = false;
 
     if (is_new) {
         mon->last_seen_timestamp_ms[CAN_MSG_FAULT_STATUS] = frame->timestamp_ms;
-        mon->last_fault_status.fault_speed = (frame->data[0] & CAN_FAULT_BIT_SPEED) != 0U;
-        mon->last_fault_status.fault_rpm   = (frame->data[0] & CAN_FAULT_BIT_RPM)   != 0U;
-        mon->last_fault_status.fault_temp  = (frame->data[0] & CAN_FAULT_BIT_TEMP)  != 0U;
-        mon->last_fault_status.overheat    = (frame->data[0] & CAN_FAULT_BIT_OVERHEAT) != 0U;
+        is_valid_data = (frame->dlc == CAN_FAULT_STATUS_DLC)
+                        && (can_crc8(&frame->data[0], 1U) == frame->data[1]);
+        if (is_valid_data) {
+            mon->last_valid_timestamp_ms[CAN_MSG_FAULT_STATUS] = frame->timestamp_ms;
+            mon->last_fault_status.fault_speed = (frame->data[0] & CAN_FAULT_BIT_SPEED) != 0U;
+            mon->last_fault_status.fault_rpm   = (frame->data[0] & CAN_FAULT_BIT_RPM)   != 0U;
+            mon->last_fault_status.fault_temp  = (frame->data[0] & CAN_FAULT_BIT_TEMP)  != 0U;
+            mon->last_fault_status.overheat    = (frame->data[0] & CAN_FAULT_BIT_OVERHEAT) != 0U;
+        }
     }
 
-    bool is_bad  = !is_new;
-    bool is_good = is_new;
+    bool is_bad  = (!is_new) || (!is_valid_data);
+    bool is_good = is_new && is_valid_data;
 
     bool was_lost = (mon->state[CAN_MSG_FAULT_STATUS] == CAN_LINK_LOST);
     bool now_lost = debounce_update(was_lost, is_bad, is_good,
@@ -174,6 +202,7 @@ CanLinkState can_receive_fan_status(CanMonitor *mon, const CanBus *bus, CanFanSt
 
     if (is_new) {
         mon->last_seen_timestamp_ms[CAN_MSG_FAN_STATUS] = frame->timestamp_ms;
+        mon->last_valid_timestamp_ms[CAN_MSG_FAN_STATUS] = frame->timestamp_ms;   /* 中身の確かめは無いので、届けば正しい */
         mon->last_fan_status.fan_on = (frame->data[0] & CAN_FAN_BIT_ON) != 0U;
     }
 

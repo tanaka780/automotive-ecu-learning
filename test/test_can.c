@@ -230,6 +230,56 @@ static void test_fault_status_timeout_after_missed_receptions(void) {
     TEST_ASSERT_TRUE_MESSAGE(state == CAN_LINK_LOST, "3回連続で未受信ならCAN_LINK_LOSTに確定する");
 }
 
+/* CRC-8（SAE J1850の形）の確かめの値と、警告灯データのデータ長・CRCの位置を確認する（Phase34） */
+static void test_crc8_and_fault_status_layout(void) {
+    const uint8_t check[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x4BU, can_crc8(check, 9U), "\"123456789\"のCRCは0x4B");
+
+    CanBus bus;
+    can_bus_init(&bus);
+    CanFaultStatus sent = { .fault_speed = false, .fault_rpm = false, .fault_temp = true, .overheat = false };
+    can_send_fault_status(&bus, &sent);
+    const CanFrame *f = &bus.frames[CAN_MSG_FAULT_STATUS];
+    TEST_ASSERT_EQUAL_MESSAGE(CAN_FAULT_STATUS_DLC, f->dlc, "データ長はビットとCRCの2バイト");
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(can_crc8(&f->data[0], 1U), f->data[1], "data[1]はdata[0]のCRC");
+}
+
+/* CRCが合わない警告灯データは中身を使わず、届かなかったときと同じく数えて、3回続いたら途絶になる（Phase34）。
+   送信時刻は、新しいフレームと見なされるよう直接書く */
+static void test_fault_status_bad_crc_counts_as_bad(void) {
+    CanBus bus;
+    can_bus_init(&bus);
+    CanMonitor mon;
+    can_monitor_init(&mon);
+    CanFaultStatus sent = { .fault_speed = false, .fault_rpm = false, .fault_temp = true, .overheat = false };
+    CanFaultStatus status;
+
+    can_send_fault_status(&bus, &sent);
+    bus.frames[CAN_MSG_FAULT_STATUS].timestamp_ms = 100U;
+    TEST_ASSERT_TRUE(can_receive_fault_status(&mon, &bus, &status) == CAN_LINK_OK);
+    TEST_ASSERT_TRUE_MESSAGE(status.fault_temp, "前提: 正しいフレームで水温の確定異常を受け取る");
+
+    for (uint32_t i = 0U; i < 3U; i++) {
+        can_send_fault_status(&bus, &sent);
+        bus.frames[CAN_MSG_FAULT_STATUS].data[0] ^= CAN_FAULT_BIT_TEMP;   /* 途中で水温のビットが化けた */
+        bus.frames[CAN_MSG_FAULT_STATUS].timestamp_ms = 200U + i;
+        CanLinkState state = can_receive_fault_status(&mon, &bus, &status);
+        TEST_ASSERT_TRUE_MESSAGE(status.fault_temp, "化けたフレームの中身は使わず、直前の正しい値のまま");
+        TEST_ASSERT_TRUE_MESSAGE(state == ((i < 2U) ? CAN_LINK_OK : CAN_LINK_LOST), "3回続いたら途絶に確定する");
+    }
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(100U, mon.last_valid_timestamp_ms[CAN_MSG_FAULT_STATUS], "正しかった最後の時刻は進まない");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(202U, mon.last_seen_timestamp_ms[CAN_MSG_FAULT_STATUS], "受け取った時刻は進む");
+
+    /* データ長が違うフレームも同じく使わない */
+    can_monitor_init(&mon);
+    can_send_fault_status(&bus, &sent);
+    bus.frames[CAN_MSG_FAULT_STATUS].dlc = 1U;
+    bus.frames[CAN_MSG_FAULT_STATUS].timestamp_ms = 300U;
+    (void)can_receive_fault_status(&mon, &bus, &status);
+    TEST_ASSERT_FALSE_MESSAGE(status.fault_temp, "データ長が違うフレームの中身は使わない（初期値のまま）");
+    TEST_ASSERT_EQUAL_MESSAGE(1, mon.bad_count[CAN_MSG_FAULT_STATUS], "届かなかったときと同じく1回と数える");
+}
+
 /* ファン出力ONが、ファン状態のbit0として正しく復元されることを確認する（Phase26） */
 static void test_fan_status_roundtrip_on(void) {
     CanBus bus;
@@ -431,6 +481,8 @@ int main(void) {
     RUN_TEST(test_fault_status_roundtrip);
     RUN_TEST(test_fault_status_overheat_roundtrip);
     RUN_TEST(test_fault_status_timeout_after_missed_receptions);
+    RUN_TEST(test_crc8_and_fault_status_layout);
+    RUN_TEST(test_fault_status_bad_crc_counts_as_bad);
     RUN_TEST(test_fan_status_roundtrip_on);
     RUN_TEST(test_fan_status_roundtrip_off);
     RUN_TEST(test_fan_status_timeout_after_missed_receptions);

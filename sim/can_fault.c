@@ -22,6 +22,7 @@ void can_fault_init(CanFaultConfig *cfg) {
     cfg->start_ms = 0U;
     cfg->end_ms   = 0U;
     cfg->base_ms  = timer_get_elapsed_ms();
+    cfg->flip_mask = 0U;
 }
 
 /* "KEY=VALUE"の1行を解釈する。未知のキー・値欠落・数値に変換できない行・不正なTARGET値は
@@ -42,6 +43,8 @@ static void can_fault_apply_line(CanFaultValues *fv, const char *line) {
             fv->parsed_mode = CAN_FAULT_MODE_DROP;
         } else if (strcmp(str_value, "CORRUPT") == 0) {
             fv->parsed_mode = CAN_FAULT_MODE_CORRUPT;
+        } else if (strcmp(str_value, "FLIP") == 0) {
+            fv->parsed_mode = CAN_FAULT_MODE_FLIP;   /* Phase34 */
         } else {
             fv->parsed_mode = CAN_FAULT_MODE_NONE;   /* NORMAL・不正な値は注入なし扱い */
         }
@@ -76,6 +79,10 @@ static void can_fault_apply_line(CanFaultValues *fv, const char *line) {
         if (int_value >= 0) {
             fv->cfg.end_ms = (uint32_t)int_value;
         }
+    } else if (strcmp(key, "FLIP_MASK") == 0) {
+        if ((int_value >= 1) && (int_value <= 255)) {   /* 1バイトに収まり、少なくとも1ビットを反転させる値だけ（Phase34） */
+            fv->cfg.flip_mask = (uint8_t)int_value;
+        }
     } else {
         /* 未知のキーは無視する */
     }
@@ -108,14 +115,24 @@ bool can_fault_load(CanFaultConfig *cfg, const char *filename) {
        注入なし扱いにする（Phase22拡張バックログで決定）。FAN_STATUSも同じ理由で無効（Phase26） */
     bool corrupt_target_invalid = (fv.parsed_mode == CAN_FAULT_MODE_CORRUPT)
                                  && (fv.cfg.target != CAN_MSG_ENGINE_STATUS);
+    /* FLIPは警告灯データだけで試す（Phase34）。反転させるビットが無い（FLIP_MASKが無い・範囲外）場合も無効 */
+    bool flip_invalid = (fv.parsed_mode == CAN_FAULT_MODE_FLIP)
+                        && ((fv.cfg.target != CAN_MSG_FAULT_STATUS) || (fv.cfg.flip_mask == 0U));
 
-    if (fv.mode_seen && fv.target_seen && (fv.parsed_mode != CAN_FAULT_MODE_NONE) && !corrupt_target_invalid) {
+    if (fv.mode_seen && fv.target_seen && (fv.parsed_mode != CAN_FAULT_MODE_NONE) && !corrupt_target_invalid
+        && !flip_invalid) {
         fv.cfg.mode    = fv.parsed_mode;
         fv.cfg.base_ms = base_ms;
         *cfg = fv.cfg;
-        log_print_leveled(LOG_INFO, "CAN-FAULT",
-                           (fv.parsed_mode == CAN_FAULT_MODE_DROP) ? "Loaded CAN fault file (DROP mode)"
-                                                                    : "Loaded CAN fault file (CORRUPT mode)");
+        const char *msg = "Loaded CAN fault file (DROP mode)";
+        if (fv.parsed_mode == CAN_FAULT_MODE_CORRUPT) {
+            msg = "Loaded CAN fault file (CORRUPT mode)";
+        } else if (fv.parsed_mode == CAN_FAULT_MODE_FLIP) {
+            msg = "Loaded CAN fault file (FLIP mode)";
+        } else {
+            /* DROPのまま */
+        }
+        log_print_leveled(LOG_INFO, "CAN-FAULT", msg);
         return true;
     }
 
@@ -132,6 +149,13 @@ bool can_fault_is_dropped(const CanFaultConfig *cfg, CanMessageId msg, uint32_t 
 
 bool can_fault_is_corrupted(const CanFaultConfig *cfg, CanMessageId msg, uint32_t elapsed_ms) {
     if ((cfg->mode != CAN_FAULT_MODE_CORRUPT) || (cfg->target != msg)) {
+        return false;
+    }
+    return (elapsed_ms >= cfg->start_ms) && (elapsed_ms <= cfg->end_ms);
+}
+
+bool can_fault_is_flipped(const CanFaultConfig *cfg, CanMessageId msg, uint32_t elapsed_ms) {
+    if ((cfg->mode != CAN_FAULT_MODE_FLIP) || (cfg->target != msg)) {
         return false;
     }
     return (elapsed_ms >= cfg->start_ms) && (elapsed_ms <= cfg->end_ms);
@@ -171,10 +195,18 @@ void can_fault_send_engine_status(const CanFaultConfig *cfg, CanBus *bus, const 
 }
 
 void can_fault_send_fault_status(const CanFaultConfig *cfg, CanBus *bus, const CanFaultStatus *status) {
-    if (can_fault_is_dropped(cfg, CAN_MSG_FAULT_STATUS, can_fault_elapsed_since_start(cfg))) {
+    uint32_t elapsed_ms = can_fault_elapsed_since_start(cfg);
+
+    if (can_fault_is_dropped(cfg, CAN_MSG_FAULT_STATUS, elapsed_ms)) {
         return;   /* 意図的に送信しない(Timeoutを再現) */
     }
     can_send_fault_status(bus, status);
+
+    /* 送った後のバスの上で壊す（Phase34）。送る側が作った中身（status）はそのままにして、
+       途中で化けたフレームを受け取る側が受け取る形にする */
+    if (can_fault_is_flipped(cfg, CAN_MSG_FAULT_STATUS, elapsed_ms)) {
+        bus->frames[CAN_MSG_FAULT_STATUS].data[0] ^= cfg->flip_mask;
+    }
 }
 
 void can_fault_send_fan_status(const CanFaultConfig *cfg, CanBus *bus, bool fan_on) {

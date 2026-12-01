@@ -15,6 +15,9 @@ static const char *task_stall_name(TaskStallTarget task) {
     if (task == TASK_STALL_FAN_RX_ENGINE_STATUS) {
         return "FAN_RX_ENGINE_STATUS";
     }
+    if (task == TASK_STALL_ENGINE_SAMPLE) {
+        return "ENGINE_SAMPLE";
+    }
     return "NONE";
 }
 
@@ -42,6 +45,8 @@ static void task_stall_apply_line(TaskStallConfig *cfg, const char *line) {
             cfg->target = TASK_STALL_FAN_RX_FAULT_STATUS;
         } else if (strcmp(str_value, "FAN_RX_ENGINE_STATUS") == 0) {
             cfg->target = TASK_STALL_FAN_RX_ENGINE_STATUS;
+        } else if (strcmp(str_value, "ENGINE_SAMPLE") == 0) {
+            cfg->target = TASK_STALL_ENGINE_SAMPLE;   /* エンジン監視ECU役のサンプルの処理（Phase34） */
         } else {
             /* 不正なTARGET値は無視する */
         }

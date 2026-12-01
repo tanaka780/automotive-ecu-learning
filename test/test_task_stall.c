@@ -67,6 +67,14 @@ static void test_load_valid_file(void) {
     write_raw(TEST_TASK_STALL_FILENAME, "TARGET=FAN_RX_FAULT_STATUS\nSTART_MS=0\nEND_MS=500\n");
     TEST_ASSERT_TRUE(task_stall_load(&cfg, TEST_TASK_STALL_FILENAME));
     TEST_ASSERT_TRUE(cfg.target == TASK_STALL_FAN_RX_FAULT_STATUS);
+
+    /* エンジン監視ECU役のサンプルの処理（Phase34） */
+    task_stall_init(&cfg);
+    write_raw(TEST_TASK_STALL_FILENAME, "TARGET=ENGINE_SAMPLE\nSTART_MS=4500\nEND_MS=9500\n");
+    TEST_ASSERT_TRUE(task_stall_load(&cfg, TEST_TASK_STALL_FILENAME));
+    TEST_ASSERT_TRUE(cfg.target == TASK_STALL_ENGINE_SAMPLE);
+    TEST_ASSERT_TRUE_MESSAGE(task_stall_is_stopped(&cfg, TASK_STALL_ENGINE_SAMPLE, 5000U), "サンプルの処理を止める");
+    TEST_ASSERT_FALSE_MESSAGE(task_stall_is_stopped(&cfg, TASK_STALL_FAN_RX_FAULT_STATUS, 5000U), "ファン制御ECU役の受信は止めない");
     remove(TEST_TASK_STALL_FILENAME);
 }
 

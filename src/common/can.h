@@ -31,6 +31,10 @@ typedef enum {
 /* 高温（オーバーヒート）の通知（Phase27）。センサの確定異常ではないので、センサのビットの後ろに置く */
 #define CAN_FAULT_BIT_OVERHEAT 0x08U
 
+/* 警告灯データのデータ長（Phase34）。data[0]がビット、data[1]がdata[0]のCRC（can_crc8）。
+   受け取る側は、データ長とCRCが合わないフレームを、届かなかったときと同じく途絶の数え方に入れる */
+#define CAN_FAULT_STATUS_DLC 2U
+
 /* ファン状態(data[0])のビット割り当て（Phase26） */
 #define CAN_FAN_BIT_ON 0x01U
 
@@ -97,6 +101,9 @@ typedef enum {
    Timeout中でも直近の値を表示できるようにする */
 typedef struct {
     uint32_t        last_seen_timestamp_ms[CAN_MSG_COUNT];
+    /* 中身が正しかった最後のフレームの送信時刻（Phase34）。last_seenは中身が正しくないフレームでも進むので、
+       中身を使う判断（ファン制御ECU役の水温の確かめ）はこちらを見る */
+    uint32_t        last_valid_timestamp_ms[CAN_MSG_COUNT];
     uint8_t         bad_count[CAN_MSG_COUNT];
     uint8_t         good_count[CAN_MSG_COUNT];
     CanLinkState    state[CAN_MSG_COUNT];
@@ -115,7 +122,12 @@ void can_monitor_restart(CanMonitor *mon);
 
 /* エンジンECU役：dataの生値をゲージデータとしてbusへ書く */
 void can_send_engine_status(CanBus *bus, const VehicleSensorData *data);
+/* lenバイトのdataのCRC-8を返す（Phase34）。多項式0x1D・初期値0xFF・最後に0xFFと排他的論理和を取る形
+   （SAE J1850の形。AUTOSARのE2EのProfile 1でも使われる）。"123456789"の9バイトで0x4Bになる */
+uint8_t can_crc8(const uint8_t *data, uint8_t len);
+
 /* エンジンECU役：statusのセンサ別の確定異常フラグをビット詰めし、警告灯データとしてbusへ書く。
+   data[1]にはdata[0]のCRCを入れる（Phase34）。
    FaultManagerからフラグを作るのは送る側（main.c）で、このファイルはFaultManagerを知らない */
 void can_send_fault_status(CanBus *bus, const CanFaultStatus *status);
 /* ファン制御ECU役：まとめた後のファン出力(fan_on)をファン状態としてbusへ書く（Phase26）。
@@ -126,7 +138,8 @@ void can_send_fan_status(CanBus *bus, bool fan_on);
    Invalid Data（値域外、validate.cで判定）を検知してmonの状態を更新する。
    outには常に最後に有効受信した値（Timeout中は直近のキャッシュ）を返す */
 CanLinkState can_receive_engine_status(CanMonitor *mon, const CanBus *bus, CanEngineStatus *out);
-/* メーターECU役：busから最新の警告灯データを読み、Timeoutを検知してmonの状態を更新する */
+/* メーターECU役：busから最新の警告灯データを読み、Timeoutを検知してmonの状態を更新する。
+   データ長かCRCが合わない新しいフレームは中身を使わず、届かなかったときと同じく数える（Phase34） */
 CanLinkState can_receive_fault_status(CanMonitor *mon, const CanBus *bus, CanFaultStatus *out);
 /* メーターECU役：busから最新のファン状態を読み、Timeoutを検知してmonの状態を更新する（Phase26） */
 CanLinkState can_receive_fan_status(CanMonitor *mon, const CanBus *bus, CanFanStatus *out);

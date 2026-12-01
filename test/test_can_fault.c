@@ -194,6 +194,67 @@ static void test_send_fan_status_dropped(void) {
     TEST_ASSERT_FALSE_MESSAGE(bus.frames[CAN_MSG_FAN_STATUS].valid, "Drop期間中は送信されない");
 }
 
+/* can_fault_load: MODE=FLIP・TARGET=FAULT_STATUS・FLIP_MASKが反映されることを確認する（Phase34） */
+static void test_load_mode_flip_fault_status(void) {
+    write_raw(TEST_CAN_FAULT_FILENAME,
+        "MODE=FLIP\n"
+        "TARGET=FAULT_STATUS\n"
+        "FLIP_MASK=4\n"
+        "START_MS=1000\n"
+        "END_MS=2000\n");
+
+    CanFaultConfig cfg;
+    can_fault_init(&cfg);
+    bool ok = can_fault_load(&cfg, TEST_CAN_FAULT_FILENAME);
+
+    TEST_ASSERT_TRUE_MESSAGE(ok, "MODE=FLIP+FAULT_STATUS: 戻り値はtrue");
+    TEST_ASSERT_TRUE_MESSAGE(cfg.mode == CAN_FAULT_MODE_FLIP, "modeがFLIPになる");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(4U, cfg.flip_mask, "FLIP_MASKが反映される");
+    TEST_ASSERT_TRUE_MESSAGE(can_fault_is_flipped(&cfg, CAN_MSG_FAULT_STATUS, 1000U), "start_msちょうどは反転させる");
+    TEST_ASSERT_FALSE_MESSAGE(can_fault_is_flipped(&cfg, CAN_MSG_FAULT_STATUS, 2001U), "end_msの直後は反転させない");
+    TEST_ASSERT_FALSE_MESSAGE(can_fault_is_dropped(&cfg, CAN_MSG_FAULT_STATUS, 1500U), "FLIPのcfgはDropしない");
+}
+
+/* can_fault_load: MODE=FLIPは、警告灯データ以外・FLIP_MASKが無い・範囲外なら注入なし扱いになることを確認する（Phase34） */
+static void test_load_mode_flip_invalid(void) {
+    const char *texts[] = {
+        "MODE=FLIP\nTARGET=ENGINE_STATUS\nFLIP_MASK=4\nSTART_MS=0\nEND_MS=1000\n",
+        "MODE=FLIP\nTARGET=FAULT_STATUS\nSTART_MS=0\nEND_MS=1000\n",
+        "MODE=FLIP\nTARGET=FAULT_STATUS\nFLIP_MASK=0\nSTART_MS=0\nEND_MS=1000\n",
+        "MODE=FLIP\nTARGET=FAULT_STATUS\nFLIP_MASK=256\nSTART_MS=0\nEND_MS=1000\n",
+    };
+    for (size_t i = 0U; i < (sizeof(texts) / sizeof(texts[0])); i++) {
+        write_raw(TEST_CAN_FAULT_FILENAME, texts[i]);
+        CanFaultConfig cfg;
+        can_fault_init(&cfg);
+        TEST_ASSERT_FALSE_MESSAGE(can_fault_load(&cfg, TEST_CAN_FAULT_FILENAME), "無効な組み合わせのため戻り値はfalse");
+        TEST_ASSERT_TRUE_MESSAGE(cfg.mode == CAN_FAULT_MODE_NONE, "modeはNONEのまま");
+    }
+}
+
+/* can_fault_send_fault_status: FLIPの期間中は、busに書いた後のフレームだけが反転し、送る側の中身は変わらないことを確認する（Phase34）。
+   経過時間はプログラム起動からなので、START_MSを0・END_MSを大きく取り、テスト中は常に期間内にする */
+static void test_send_fault_status_flipped_on_bus(void) {
+    CanBus bus;
+    can_bus_init(&bus);
+    CanFaultConfig cfg;
+    can_fault_init(&cfg);
+    CanFaultStatus status = { .fault_speed = false, .fault_rpm = false, .fault_temp = true, .overheat = false };
+
+    can_fault_send_fault_status(&cfg, &bus, &status);
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(CAN_FAULT_BIT_TEMP, bus.frames[CAN_MSG_FAULT_STATUS].data[0], "注入なしならそのまま送られる");
+
+    cfg.mode      = CAN_FAULT_MODE_FLIP;
+    cfg.target    = CAN_MSG_FAULT_STATUS;
+    cfg.start_ms  = 0U;
+    cfg.end_ms    = 1000000U;
+    cfg.flip_mask = CAN_FAULT_BIT_TEMP | CAN_FAULT_BIT_OVERHEAT;
+    can_fault_send_fault_status(&cfg, &bus, &status);
+    TEST_ASSERT_TRUE_MESSAGE(bus.frames[CAN_MSG_FAULT_STATUS].valid, "FLIPの期間中も送信はされる");
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(CAN_FAULT_BIT_OVERHEAT, bus.frames[CAN_MSG_FAULT_STATUS].data[0], "マスクのビットだけ反転する");
+    TEST_ASSERT_TRUE_MESSAGE(status.fault_temp && !status.overheat, "送る側の中身は変わらない");
+}
+
 /* can_fault_load: ファイルが無い場合はfalseを返し、cfgを変更しないことを確認する */
 static void test_load_file_missing(void) {
     CanFaultConfig cfg;
@@ -284,6 +345,9 @@ int main(void) {
     RUN_TEST(test_load_target_fan_status);
     RUN_TEST(test_load_mode_corrupt_fan_status_is_invalid);
     RUN_TEST(test_send_fan_status_dropped);
+    RUN_TEST(test_load_mode_flip_fault_status);
+    RUN_TEST(test_load_mode_flip_invalid);
+    RUN_TEST(test_send_fault_status_flipped_on_bus);
     RUN_TEST(test_load_file_missing);
     RUN_TEST(test_load_mode_normal);
     RUN_TEST(test_load_missing_target_is_inactive);

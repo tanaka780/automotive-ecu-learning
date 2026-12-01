@@ -29,6 +29,9 @@ void faultmgr_init(FaultManager *fm) {
     fm->last_valid.rpm         = FAULTMGR_SAFE_RPM;
     fm->last_valid.temperature = FAULTMGR_SAFE_TEMP;
     fm->overheat               = false;
+    fm->decided                = false;
+    fm->decided_ms             = 0U;
+    fm->decision_stale         = false;
 }
 
 /* 今回の値域外のセンサを記録し、値域内のセンサは値をlast_validに覚える（Phase27）。
@@ -133,4 +136,20 @@ void faultmgr_check_overheat(FaultManager *fm, const ConfigData *config) {
 
 bool faultmgr_is_overheat(const FaultManager *fm) {
     return fm->overheat;
+}
+
+void faultmgr_mark_decided(FaultManager *fm, uint32_t now_ms) {
+    fm->decided    = true;
+    fm->decided_ms = now_ms;
+}
+
+/* uint32_tの引き算は、時刻が一周をまたいでも経過時間になる（fan_ecu.cの古さの確かめと同じ） */
+bool faultmgr_decision_is_fresh(FaultManager *fm, uint32_t now_ms) {
+    bool stale = (!fm->decided) || ((uint32_t)(now_ms - fm->decided_ms) > FAULTMGR_DECISION_STALE_MS);
+    if (stale != fm->decision_stale) {
+        log_print_leveled(stale ? LOG_ERROR : LOG_INFO, "FAULT",
+                          stale ? "No decision for too long, FaultStatus not sent" : "Decision resumed");
+        fm->decision_stale = stale;
+    }
+    return !stale;
 }

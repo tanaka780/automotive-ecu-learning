@@ -58,6 +58,7 @@ typedef struct {
     VehicleStats      *stats;
     CanBus            *can_bus;
     const CanFaultConfig *can_fault;   /* CAN Fault Injection設定（Phase22）。送信をラップする際に使う */
+    TaskStallConfig   *task_stall;     /* task_stall.txtで指定した期間だけ、このタスクを呼ばない（Phase34） */
 } SampleCycleContext;
 
 /* エンジンECU役の警告灯データ送信タスク(run_can_send_fault_status)が参照するポインタ一式（Phase20）。
@@ -66,7 +67,7 @@ typedef struct {
 typedef struct {
     const Ignition *ignition;
     CanBus         *can_bus;
-    const FaultManager *fault_mgr;
+    FaultManager   *fault_mgr;       /* 状態は読むだけ。判断の古さを確かめたかの印だけを書く（Phase34） */
     const CanFaultConfig *can_fault; /* Phase22 */
 } EngineCanSendContext;
 
@@ -91,6 +92,11 @@ typedef struct {
    main()はsample_indexがSAMPLE_COUNTに達するまでscheduler_run_dueを呼び続ける形にする */
 static void run_sample_cycle(void *context) {
     SampleCycleContext *ctx = (SampleCycleContext *)context;
+    /* task_stall.txtで止める期間なら、サンプルの番号も進めずに戻り、エンジン監視ECU役の処理が止まった状態を
+       再現する。警告灯データの送信は別のタスクなので、止まる前の状態を送り続ける（Phase34） */
+    if (task_stall_should_skip(ctx->task_stall, TASK_STALL_ENGINE_SAMPLE)) {
+        return;
+    }
     ctx->sample_index++;
 
     char sample_line[16];   /* "[Sample 20]" が収まるサイズ */
@@ -134,6 +140,8 @@ static void run_sample_cycle(void *context) {
         /* 高温の通知は、前回の判断を覚えて切る閾値を下げるので、1サンプルに1回だけ決め直す（Phase33）。
            警告灯データの送信（200ms周期）は、ここで決めた値を読むだけにする */
         faultmgr_check_overheat(ctx->fault_mgr, ctx->config);
+        /* 警告灯データの送信のタスクが、判断が止まっていないかを確かめられるよう、判断した時刻を覚える（Phase34） */
+        faultmgr_mark_decided(ctx->fault_mgr, timer_get_elapsed_ms());
         diag_check(ctx->dtc, ctx->sensor_status, ctx->sensor_data, faultmgr_is_overheat(ctx->fault_mgr));
 
         /* diag_check/status_checkは常にraw(sensor_data)を見て診断の正確性を保つ。
@@ -156,7 +164,10 @@ static void run_sample_cycle(void *context) {
    ゲージデータと違いfault_mgrの状態(1000ms周期で更新)をそのまま再送するだけの周期タスク（Phase20） */
 static void run_can_send_fault_status(void *context) {
     EngineCanSendContext *ctx = (EngineCanSendContext *)context;
-    if (ctx->ignition->current == IGNITION_ON) {
+    /* 最後の判断から上限を超えていたら送らない（Phase34）。サンプルの処理が止まっても、止まる前の状態を
+       送り続けないようにし、受け取る側には今の途絶の扱い（灯を2つとも点ける・ファンをON）で伝える */
+    if ((ctx->ignition->current == IGNITION_ON)
+        && faultmgr_decision_is_fresh(ctx->fault_mgr, timer_get_elapsed_ms())) {
         /* 送る中身（センサ別の確定異常フラグと高温の通知）はここで作り、can.cにはFaultManagerを渡さない。
            高温の通知は、サンプルの処理で決めた値（判断に使える水温による、Phase27・33）をそのまま送る */
         CanFaultStatus status = {
@@ -312,8 +323,8 @@ int main(void) {
     can_fault_init(&can_fault_cfg);
     (void)can_fault_load(&can_fault_cfg, CAN_FAULT_FILENAME);
 
-    /* タスクの停止（Phase32）：task_stall.txtがあれば、指定したファン制御ECU役の受信のタスクを、
-       指定した期間だけ呼ばない。ファイルが無ければ止めず、何も表示しない */
+    /* タスクの停止（Phase32）：task_stall.txtがあれば、指定したファン制御ECU役の受信のタスク
+       （Phase34からは、エンジン監視ECU役のサンプルの処理も）を、指定した期間だけ呼ばない。ファイルが無ければ止めず、何も表示しない */
     TaskStallConfig task_stall_cfg;
     task_stall_init(&task_stall_cfg);
     (void)task_stall_load(&task_stall_cfg, TASK_STALL_FILENAME);
@@ -339,9 +350,10 @@ int main(void) {
         .stats         = &stats,
         .can_bus       = &can_bus,
         .can_fault     = &can_fault_cfg,
+        .task_stall    = &task_stall_cfg,
     };
 
-    /* 警告灯データ送信タスク(エンジンECU役)用。fault_mgrを読むだけで書き換えない */
+    /* 警告灯データ送信タスク(エンジンECU役)用。fault_mgrの状態は読むだけで、判断の古さを確かめたかの印だけを書く（Phase34） */
     EngineCanSendContext can_send_fault_ctx = {
         .ignition    = &ignition,
         .can_bus     = &can_bus,
