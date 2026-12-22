@@ -161,10 +161,34 @@ bool fixture_load_ignition(IgnitionState *state, const char *filename) {
     return true;
 }
 
-/* "TEMP@N=値" の1行を解釈し、有効ならfrom_sample・temperatureに入れてtrueを返す。
-   キーは"TEMP@"の直後に整数だけが続くものに限り（%cで余分な文字が残っていないかを見る）、Nは1以上とする。
-   値はTEMP=と同じくfixture_temp_valueで解釈する（OPEN・SHORTも使える） */
-static bool fixture_temp_step_line(const char *line, int *from_sample, uint8_t *temperature) {
+/* センサごとの、@Nの行のキー（"SPEED"なら"SPEED@N="）と、読み込んだときのログに出す名前 */
+static const char *const FIXTURE_STEP_KEY[SENSOR_COUNT]  = { "SPEED", "RPM", "TEMP" };
+static const char *const FIXTURE_STEP_NAME[SENSOR_COUNT] = { "Speed", "RPM", "Temp" };
+
+/* SPEED@N・RPM@N・TEMP@Nの値を解釈し、有効ならvalueに入れてtrueを返す。
+   水温はTEMP=と同じくfixture_temp_valueで解釈し（OPEN・SHORTも使える）、
+   車速・回転数はSPEED=・RPM=と同じく、数値に変換でき、値域内のときだけ有効とする */
+static bool fixture_sensor_value(SensorId sensor, const char *str_value, uint16_t *value) {
+    if (sensor == SENSOR_TEMP) {
+        uint8_t temperature;
+        if (!fixture_temp_value(str_value, &temperature)) {
+            return false;
+        }
+        *value = temperature;
+        return true;
+    }
+
+    int int_value;
+    if ((sscanf(str_value, "%d", &int_value) != 1) || (!validate_in_range(sensor, int_value))) {
+        return false;
+    }
+    *value = (uint16_t)int_value;
+    return true;
+}
+
+/* "<キー>@N=値" の1行（例："TEMP@4=95"）を解釈し、有効ならfrom_sample・valueに入れてtrueを返す。
+   キーはsensorのキーの直後に"@"と整数だけが続くものに限り（%cで余分な文字が残っていないかを見る）、Nは1以上とする */
+static bool fixture_sensor_step_line(const char *line, SensorId sensor, int *from_sample, uint16_t *value) {
     char key[FIXTURE_LINE_SIZE];
     char str_value[FIXTURE_LINE_SIZE];
     int  n;
@@ -173,10 +197,14 @@ static bool fixture_temp_step_line(const char *line, int *from_sample, uint8_t *
     if (sscanf(line, "%63[^=]=%63s", key, str_value) != 2) {
         return false;
     }
-    if ((sscanf(key, "TEMP@%d%c", &n, &extra) != 1) || (n < 1)) {
+    size_t len = strlen(FIXTURE_STEP_KEY[sensor]);
+    if ((strncmp(key, FIXTURE_STEP_KEY[sensor], len) != 0) || (key[len] != '@')) {
         return false;
     }
-    if (!fixture_temp_value(str_value, temperature)) {
+    if ((sscanf(&key[len + 1U], "%d%c", &n, &extra) != 1) || (n < 1)) {
+        return false;
+    }
+    if (!fixture_sensor_value(sensor, str_value, value)) {
         return false;
     }
 
@@ -184,9 +212,9 @@ static bool fixture_temp_step_line(const char *line, int *from_sample, uint8_t *
     return true;
 }
 
-/* fixture_load_ignitionと同じく、同じファイルをもう一度開いてTEMP@N行だけを読む。
-   fixture_apply・fixture_load_ignitionはTEMP@Nを未知のキーとして無視するため、既存の動作は変わらない */
-bool fixture_load_temp_steps(FixtureTempSteps *steps, const char *filename) {
+/* fixture_load_ignitionと同じく、同じファイルをもう一度開いてsensorの@Nの行だけを読む。
+   fixture_apply・fixture_load_ignitionは@Nの行を未知のキーとして無視するため、既存の動作は変わらない */
+bool fixture_load_sensor_steps(FixtureSensorSteps *steps, SensorId sensor, const char *filename) {
     steps->count = 0U;
 
     FILE *fp = fopen(filename, "r");
@@ -196,9 +224,9 @@ bool fixture_load_temp_steps(FixtureTempSteps *steps, const char *filename) {
 
     char line[FIXTURE_LINE_SIZE];
     while (fgets(line, sizeof(line), fp) != NULL) {
-        int     from_sample;
-        uint8_t temperature;
-        if (!fixture_temp_step_line(line, &from_sample, &temperature)) {
+        int      from_sample;
+        uint16_t value;
+        if (!fixture_sensor_step_line(line, sensor, &from_sample, &value)) {
             continue;
         }
 
@@ -206,13 +234,13 @@ bool fixture_load_temp_steps(FixtureTempSteps *steps, const char *filename) {
         bool replaced = false;
         for (uint8_t i = 0U; i < steps->count; i++) {
             if (steps->from_sample[i] == from_sample) {
-                steps->temperature[i] = temperature;
+                steps->value[i] = value;
                 replaced = true;
             }
         }
-        if ((!replaced) && (steps->count < FIXTURE_TEMP_STEP_MAX)) {
+        if ((!replaced) && (steps->count < FIXTURE_SENSOR_STEP_MAX)) {
             steps->from_sample[steps->count] = from_sample;
-            steps->temperature[steps->count] = temperature;
+            steps->value[steps->count]       = value;
             steps->count++;
         }
     }
@@ -223,28 +251,42 @@ bool fixture_load_temp_steps(FixtureTempSteps *steps, const char *filename) {
         return false;
     }
 
-    char msg[40];   /* "Temp changes loaded: 16" が収まるサイズ */
-    (void)snprintf(msg, sizeof(msg), "Temp changes loaded: %d", (int)steps->count);
+    char msg[40];   /* "Speed changes loaded: 16" が収まるサイズ */
+    (void)snprintf(msg, sizeof(msg), "%s changes loaded: %d", FIXTURE_STEP_NAME[sensor], (int)steps->count);
     log_print_leveled(LOG_INFO, "FIXTURE", msg);
     return true;
 }
 
 /* 行は書かれた順のまま持っているので、sample_index以下のNのうち一番大きいものを探す */
-bool fixture_temp_at(const FixtureTempSteps *steps, int sample_index, uint8_t *temperature) {
+bool fixture_sensor_at(const FixtureSensorSteps *steps, int sample_index, uint16_t *value) {
     bool found = false;
     int  best  = 0;
     for (uint8_t i = 0U; i < steps->count; i++) {
         if ((steps->from_sample[i] <= sample_index) && (steps->from_sample[i] > best)) {
-            best         = steps->from_sample[i];
-            *temperature = steps->temperature[i];
-            found        = true;
+            best   = steps->from_sample[i];
+            *value = steps->value[i];
+            found  = true;
         }
     }
     return found;
 }
 
+/* 車速・水温はuint8_tなので、値域内（車速0〜120・水温は値域外の255まで）と分かっている値だけを入れている */
+void fixture_apply_sensor_steps(const FixtureSensorSteps steps[SENSOR_COUNT], int sample_index, VehicleSensorData *data) {
+    uint16_t value;
+    if (fixture_sensor_at(&steps[SENSOR_SPEED], sample_index, &value)) {
+        data->speed = (uint8_t)value;
+    }
+    if (fixture_sensor_at(&steps[SENSOR_RPM], sample_index, &value)) {
+        data->rpm = value;
+    }
+    if (fixture_sensor_at(&steps[SENSOR_TEMP], sample_index, &value)) {
+        data->temperature = (uint8_t)value;
+    }
+}
+
 /* "IGNITION@N=ON/OFF" の1行を解釈し、有効ならfrom_sample・stateに入れてtrueを返す。
-   キーの決め方はTEMP@Nと同じ。値はIGNITION=と同じく、ON/OFFを厳密に比べる */
+   キーの決め方はTEMP@N等と同じ。値はIGNITION=と同じく、ON/OFFを厳密に比べる */
 static bool fixture_ignition_step_line(const char *line, int *from_sample, IgnitionState *state) {
     char key[FIXTURE_LINE_SIZE];
     char str_value[FIXTURE_LINE_SIZE];
@@ -269,9 +311,10 @@ static bool fixture_ignition_step_line(const char *line, int *from_sample, Ignit
     return true;
 }
 
-/* TEMP@Nと同じく、同じファイルをもう一度開いてIGNITION@N行だけを読む。
+/* TEMP@N等と同じく、同じファイルをもう一度開いてIGNITION@N行だけを読む。
    fixture_load_ignitionは"IGNITION"と完全に一致するキーしか読まないため、IGNITION@Nの行に影響されない。
-   読み込みと後勝ちの処理はfixture_load_temp_stepsと同じ形だが、使う場所が2か所のうちは共通化しない */
+   読み込みと後勝ちの処理はfixture_load_sensor_stepsと同じ形だが、持つ値がセンサの値ではなくON/OFFで、
+   同じ形の処理は2か所（センサの値・イグニッション）なので共通化しない（Day88でセンサの値の3つは1つにした） */
 bool fixture_load_ignition_steps(FixtureIgnitionSteps *steps, const char *filename) {
     steps->count = 0U;
 
@@ -314,7 +357,7 @@ bool fixture_load_ignition_steps(FixtureIgnitionSteps *steps, const char *filena
     return true;
 }
 
-/* 決め方はfixture_temp_atと同じ */
+/* 決め方はfixture_sensor_atと同じ */
 bool fixture_ignition_at(const FixtureIgnitionSteps *steps, int sample_index, IgnitionState *state) {
     bool found = false;
     int  best  = 0;

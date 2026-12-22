@@ -6,7 +6,8 @@ fixture.txtでセンサ値とイグニッション（ON）を固定し、sensor_
 このテストでは値を最後まで固定し、1サンプル目から最後まで異常（CRITICAL・値域外）が続く形で再現する。シナリオの流れのうち
 「正常範囲で数回更新される」「正常範囲に戻る」「Ignition OFF」と、期待結果のうち「NORMALが3回連続すると
 Recovered」は対象外（Degraded確定までを検証する）。水温だけは、fixture.txtのTEMP@N行で途中の値を変えられる
-ようになり、水温のRecoveredはtest_fan_control.pyで確認している。
+ようになり、水温のRecoveredはtest_fan_control.pyで確認している。車速・回転数も、SPEED@N・RPM@N行で途中の値を
+変えられるようになり（Day88）、そのRecoveredはSpeedRpmRecoveryTestで確認している。
 
 test_meter_shows_failsafe_value_and_fault_bitとtest_only_faulty_sensors_use_failsafe_valuesは、
 メーターECU役の表示（[METER]の行）を照合している。Phase25ではメーター表示を対象外としているが、
@@ -210,6 +211,45 @@ class RpmSensorFaultTest(unittest.TestCase):
         for line in fault_lines:
             self.assertIn("speed=0", line)
             self.assertIn("temp=0", line)
+
+
+# 車速・回転数とも危険（110・5500）で始まり、6秒目に注意（90・4500）、10秒目に正常（50・2000）へ下がる（SPEED@N・RPM@N、Day88）
+SPEED_RPM_RECOVERY_FIXTURE = (
+    "MODE=FIXED\nSPEED=110\nRPM=5500\nTEMP=70\n"
+    "SPEED@6=90\nRPM@6=4500\nSPEED@10=50\nRPM@10=2000\n"
+    "IGNITION=ON\n"
+)
+
+
+class SpeedRpmRecoveryTest(unittest.TestCase):
+    """F10：車速・回転数は、正常が3回続くと復帰し、差し替えが解ける。注意（WARNING）止まりでは復帰しない（仮想時間版）。
+    水温の復帰は、値域内なら注意・危険でも復帰する別の決まりなので、この条件は車速・回転数で確かめる"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.result = run_sensor_sim({"fixture.txt": SPEED_RPM_RECOVERY_FIXTURE}, SENSOR_SIM_VIRTUAL)
+        cls.lines = cls.result.stdout.splitlines()
+        cls.samples = split_samples(cls.lines)
+
+    def test_values_follow_fixture(self):
+        """前提：1〜5秒目は危険、6〜9秒目は注意、10秒目から正常になる"""
+        self.assertEqual(0, self.result.returncode)
+        self.assertIn("[STATUS] Speed: CRITICAL | RPM: CRITICAL | Temp: NORMAL  ", self.samples[5])
+        self.assertIn("[STATUS] Speed: WARNING  | RPM: WARNING  | Temp: NORMAL  ", self.samples[6])
+        self.assertIn("[STATUS] Speed: WARNING  | RPM: WARNING  | Temp: NORMAL  ", self.samples[9])
+        self.assertIn("[STATUS] Speed: NORMAL   | RPM: NORMAL   | Temp: NORMAL  ", self.samples[10])
+
+    def test_recovered_only_after_three_normal_samples(self):
+        """3秒目に確定し、注意の6〜9秒目では復帰せず、正常が3回続いた12秒目に2つとも復帰する"""
+        fault_lines = {n: [line for line in lines if line.startswith("[FAULT]")] for n, lines in self.samples.items()}
+        self.assertEqual({3: ["[FAULT] Degraded: Speed", "[FAULT] Degraded: RPM"],
+                          12: ["[FAULT] Recovered: Speed", "[FAULT] Recovered: RPM"]},
+                         {n: lines for n, lines in fault_lines.items() if lines})
+
+    def test_failsafe_values_released_at_recovery(self):
+        """確定中の11秒目までメーターにはフェイルセーフ値（車速0・回転数800）が届き、復帰した12秒目から本当の値に戻る"""
+        self.assertIn("[METER] EngineStatus[OK] speed=0 rpm=800 temp=70", self.samples[11])
+        self.assertIn("[METER] EngineStatus[OK] speed=50 rpm=2000 temp=70", self.samples[12])
 
 
 class TempOverheatTest(unittest.TestCase):

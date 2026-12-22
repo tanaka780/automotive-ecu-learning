@@ -29,33 +29,41 @@ bool fixture_apply(VehicleSensorData *data, const char *filename);
    （呼び出し側はignition_updateによるランダム動作を使う） */
 bool fixture_load_ignition(IgnitionState *state, const char *filename);
 
-/* TEMP@N=値 の行を覚えておける数。冷却ファンのON/OFFを確かめる流れ（数回の上下）に足りる数にする */
-#define FIXTURE_TEMP_STEP_MAX 16U
+/* SPEED@N・RPM@N・TEMP@N=値 の行を、センサごとに覚えておける数。冷却ファンのON/OFFを確かめる流れ（数回の上下）に足りる数にする */
+#define FIXTURE_SENSOR_STEP_MAX 16U
 
-/* 実行の途中で水温を変える指定（TEMP@N=値：N秒目のサンプル以降は、その水温にする）。
+/* 実行の途中でセンサの値を変える指定（SPEED@N=値・RPM@N=値・TEMP@N=値：N秒目のサンプル以降は、その値にする）。
+   1つのセンサにつき1つ使う。最初は水温だけ（TEMP@N）だったが、車速・回転数の復帰を確かめるため、
+   同じ仕組みを3つ写さずに、センサの値の分を1つにした（Day88）。値の読み方だけがセンサごとに違う。
    センサ値は1秒に1回しか読まないので、ミリ秒ではなくサンプル番号で指定する。
    実時間版・仮想時間版のどちらでも、同じサンプルで同じ値になる */
 typedef struct {
-    uint8_t count;
-    int     from_sample[FIXTURE_TEMP_STEP_MAX];   /* N（1始まりのサンプル番号） */
-    uint8_t temperature[FIXTURE_TEMP_STEP_MAX];   /* その水温 [℃] */
-} FixtureTempSteps;
+    uint8_t  count;
+    int      from_sample[FIXTURE_SENSOR_STEP_MAX];   /* N（1始まりのサンプル番号） */
+    uint16_t value[FIXTURE_SENSOR_STEP_MAX];         /* その値（回転数の6000が入るようuint16_tにする） */
+} FixtureSensorSteps;
 
-/* 指定したファイルからTEMP@N=値の行だけを読み込み、stepsに入れる（MODEの値には関係しない。
+/* 指定したファイルからsensorの@Nの行（SPEED@N・RPM@N・TEMP@N）だけを読み込み、stepsに入れる（MODEの値には関係しない。
    固定値を使うかどうかはfixture_applyの戻り値で呼び出し側が決める）。
-   値はTEMP=と同じく、数値のほかOPEN・SHORTも書ける。Nが1以上の整数でない行・値域外の数値の行は無視する。同じNが2回あれば後に書かれた値を使う。
-   FIXTURE_TEMP_STEP_MAXを超えた分は無視する。ファイルが無い場合・行が無い場合はcount=0にしてfalseを返す */
-bool fixture_load_temp_steps(FixtureTempSteps *steps, const char *filename);
+   水温の値はTEMP=と同じく、数値のほかOPEN・SHORTも書ける。車速・回転数は数値だけ。
+   Nが1以上の整数でない行・値域外の数値の行は無視する。同じNが2回あれば後に書かれた値を使う。
+   FIXTURE_SENSOR_STEP_MAXを超えた分は無視する。ファイルが無い場合・行が無い場合はcount=0にしてfalseを返す */
+bool fixture_load_sensor_steps(FixtureSensorSteps *steps, SensorId sensor, const char *filename);
 
-/* sample_indexのサンプルで使う水温をtemperatureに入れてtrueを返す。sample_index以下で一番大きいNの値を使う。
-   当てはまる行が無ければtemperatureを変更せずfalseを返す（呼び出し側はTEMP=の値をそのまま使う） */
-bool fixture_temp_at(const FixtureTempSteps *steps, int sample_index, uint8_t *temperature);
+/* sample_indexのサンプルで使う値をvalueに入れてtrueを返す。sample_index以下で一番大きいNの値を使う。
+   当てはまる行が無ければvalueを変更せずfalseを返す（呼び出し側はSPEED=・RPM=・TEMP=の値をそのまま使う） */
+bool fixture_sensor_at(const FixtureSensorSteps *steps, int sample_index, uint16_t *value);
+
+/* sample_indexのサンプルで使う車速・回転数・水温を、steps（SensorIdの順に3つ）に従ってdataへ入れる。
+   当てはまる行が無いセンサは、dataの値を変えない */
+void fixture_apply_sensor_steps(const FixtureSensorSteps steps[SENSOR_COUNT], int sample_index, VehicleSensorData *data);
 
 /* IGNITION@N=ON/OFF の行を覚えておける数 */
 #define FIXTURE_IGNITION_STEP_MAX 16U
 
 /* 実行の途中でイグニッションを切り替える指定（IGNITION@N=ON/OFF：N秒目のサンプル以降は、その状態にする）。
-   決め方はTEMP@Nと同じ。エンジンを切っている間の動きと、かけ直したときの動きを、決まった秒で再現するため */
+   決め方はTEMP@N等と同じ。エンジンを切っている間の動きと、かけ直したときの動きを、決まった秒で再現するため。
+   値がセンサの値ではなくON/OFFなので、FixtureSensorStepsには入れずに分けている */
 typedef struct {
     uint8_t       count;
     int           from_sample[FIXTURE_IGNITION_STEP_MAX];   /* N（1始まりのサンプル番号） */
@@ -64,10 +72,10 @@ typedef struct {
 
 /* 指定したファイルからIGNITION@N=ON/OFFの行だけを読み込み、stepsに入れる。
    使うのはIGNITION=の行でイグニッションを固定したとき（fixture_load_ignitionがtrueのとき）だけで、
-   固定しないランダム動作には混ぜない。不正な行の扱い・後勝ち・上限はTEMP@Nと同じ */
+   固定しないランダム動作には混ぜない。不正な行の扱い・後勝ち・上限はTEMP@N等と同じ */
 bool fixture_load_ignition_steps(FixtureIgnitionSteps *steps, const char *filename);
 
-/* sample_indexのサンプルで使うイグニッションの状態をstateに入れてtrueを返す。決め方はfixture_temp_atと同じ。
+/* sample_indexのサンプルで使うイグニッションの状態をstateに入れてtrueを返す。決め方はfixture_sensor_atと同じ。
    当てはまる行が無ければstateを変更せずfalseを返す（呼び出し側はIGNITION=の状態をそのまま使う） */
 bool fixture_ignition_at(const FixtureIgnitionSteps *steps, int sample_index, IgnitionState *state);
 

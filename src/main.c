@@ -49,7 +49,7 @@ typedef struct {
     IgnitionState     ignition_fixed_state;  /* ignition_fixedがtrueのときに使う状態 */
     const FixtureIgnitionSteps *ignition_steps; /* fixture.txtのIGNITION@N行（途中で切り替える状態）。ignition_fixedのときだけ使う */
     bool              fixture_fixed;
-    const FixtureTempSteps *temp_steps;      /* fixture.txtのTEMP@N行（途中で変える水温）。fixture_fixedのときだけ使う */
+    const FixtureSensorSteps *sensor_steps;  /* fixture.txtのSPEED@N・RPM@N・TEMP@N行（センサごとに途中で変える値）。fixture_fixedのときだけ使う */
     VehicleSensorData *sensor_data;
     const ConfigData  *config;
     SensorStatus      *sensor_status;
@@ -128,8 +128,8 @@ static void run_sample_cycle(void *context) {
         if (!ctx->fixture_fixed) {
             sensor_update(ctx->sensor_data);              /* 固定値注入が無ければセンサ値を更新する (書く) */
         } else {
-            /* TEMP@N行があれば、このサンプルで使う水温に差し替える。当てはまる行が無ければTEMP=の値のまま */
-            (void)fixture_temp_at(ctx->temp_steps, ctx->sample_index, &ctx->sensor_data->temperature);
+            /* SPEED@N・RPM@N・TEMP@N行があれば、このサンプルで使う値に差し替える。当てはまる行が無ければSPEED=等の値のまま */
+            fixture_apply_sensor_steps(ctx->sensor_steps, ctx->sample_index, ctx->sensor_data);
         }
         sensor_print(ctx->sensor_data);                   /* センサ値を表示する (読む) */
         status_check(ctx->sensor_status, ctx->sensor_data, ctx->config); /* 状態レベルを判定する */
@@ -255,9 +255,11 @@ int main(void) {
     /* fixture.txtにIGNITION行があればイグニッションも固定する。falseならループ内でignition_updateを使う（Phase25） */
     IgnitionState fixed_ignition = IGNITION_OFF;
     bool ignition_fixed = fixture_load_ignition(&fixed_ignition, FIXTURE_FILENAME);
-    /* fixture.txtにTEMP@N行があれば、N秒目以降の水温を変える。行が無ければcount=0で何も変えない */
-    FixtureTempSteps temp_steps;
-    (void)fixture_load_temp_steps(&temp_steps, FIXTURE_FILENAME);
+    /* fixture.txtにSPEED@N・RPM@N・TEMP@N行があれば、N秒目以降のその値を変える。行が無ければcount=0で何も変えない */
+    FixtureSensorSteps sensor_steps[SENSOR_COUNT];
+    for (int i = 0; i < (int)SENSOR_COUNT; i++) {
+        (void)fixture_load_sensor_steps(&sensor_steps[i], (SensorId)i, FIXTURE_FILENAME);
+    }
     /* fixture.txtにIGNITION@N行があれば、N秒目以降のイグニッションを切り替える（IGNITION=で固定したときだけ使う） */
     FixtureIgnitionSteps ignition_steps;
     (void)fixture_load_ignition_steps(&ignition_steps, FIXTURE_FILENAME);
@@ -341,7 +343,7 @@ int main(void) {
         .ignition_fixed_state = fixed_ignition,
         .ignition_steps       = &ignition_steps,
         .fixture_fixed = fixture_fixed,
-        .temp_steps    = &temp_steps,
+        .sensor_steps  = sensor_steps,
         .sensor_data   = &sensor_data,
         .config        = &config,
         .sensor_status = &sensor_status,

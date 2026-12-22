@@ -178,32 +178,32 @@ static void test_temp_steps_switch_by_sample(void) {
         "TEMP=70\n"
         "TEMP@4=80\n"
         "TEMP@6=75\n");
-    FixtureTempSteps steps;
-    TEST_ASSERT_TRUE_MESSAGE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME), "TEMP@N行あり: 戻り値はtrue");
+    FixtureSensorSteps steps;
+    TEST_ASSERT_TRUE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME), "TEMP@N行あり: 戻り値はtrue");
     TEST_ASSERT_EQUAL_MESSAGE(2, steps.count, "TEMP@N行あり: 2行読み込む");
 
-    uint8_t temp = 70U;
-    TEST_ASSERT_FALSE_MESSAGE(fixture_temp_at(&steps, 3, &temp), "3秒目: 当てはまる行は無い");
+    uint16_t temp = 70U;
+    TEST_ASSERT_FALSE_MESSAGE(fixture_sensor_at(&steps, 3, &temp), "3秒目: 当てはまる行は無い");
     TEST_ASSERT_EQUAL_MESSAGE(70, temp, "3秒目: 水温は変えない");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 4, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 4, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(80, temp, "4秒目: TEMP@4の値");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 5, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 5, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(80, temp, "5秒目: TEMP@4の値のまま");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 6, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 6, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(75, temp, "6秒目: TEMP@6の値");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 20, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 20, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(75, temp, "20秒目: 一番大きいN(6)の値");
 }
 
 /* 行の順番がNの順でなくても、Nで決まることを確認する */
 static void test_temp_steps_order_independent(void) {
     write_raw(TEST_FIXTURE_FILENAME, "TEMP@6=75\nTEMP@4=80\n");
-    FixtureTempSteps steps;
-    (void)fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME);
-    uint8_t temp = 0U;
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 5, &temp));
+    FixtureSensorSteps steps;
+    (void)fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME);
+    uint16_t temp = 0U;
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 5, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(80, temp, "5秒目: 後に書かれたTEMP@4の値");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 6, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 6, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(75, temp, "6秒目: 先に書かれたTEMP@6の値");
 }
 
@@ -219,55 +219,55 @@ static void test_temp_steps_ignores_invalid_lines(void) {
         "TEMP@3=abc\n"
         "TEMP@3=\n"
         "TEMP=80\n");
-    FixtureTempSteps steps;
-    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME), "不正な行のみ: 戻り値はfalse");
+    FixtureSensorSteps steps;
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME), "不正な行のみ: 戻り値はfalse");
     TEST_ASSERT_EQUAL_MESSAGE(0, steps.count, "不正な行のみ: 1行も読み込まない");
 
     write_raw(TEST_FIXTURE_FILENAME, "TEMP@3=200\nTEMP@3=78\n");
-    TEST_ASSERT_TRUE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME));
-    uint8_t temp = 0U;
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 3, &temp));
+    TEST_ASSERT_TRUE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME));
+    uint16_t temp = 0U;
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 3, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(78, temp, "値域外の行は無視し、正しい行の値を使う");
 }
 
 /* 同じNが2回あれば後に書かれた値を使い、行数は増えないことを確認する（後勝ち） */
 static void test_temp_steps_duplicate_last_wins(void) {
     write_raw(TEST_FIXTURE_FILENAME, "TEMP@4=80\nTEMP@4=85\n");
-    FixtureTempSteps steps;
-    (void)fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME);
+    FixtureSensorSteps steps;
+    (void)fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME);
     TEST_ASSERT_EQUAL_MESSAGE(1, steps.count, "同じNは1行として持つ");
-    uint8_t temp = 0U;
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 4, &temp));
+    uint16_t temp = 0U;
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 4, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(85, temp, "後に書かれた値(85)を使う");
 }
 
 /* TEMP@N行が無い場合・ファイルが無い場合はfalseを返し、count=0にすることを確認する */
 static void test_temp_steps_absent(void) {
-    FixtureTempSteps steps;
+    FixtureSensorSteps steps;
     write_raw(TEST_FIXTURE_FILENAME, "MODE=FIXED\nTEMP=95\n");
-    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME), "TEMP@N行なし: 戻り値はfalse");
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME), "TEMP@N行なし: 戻り値はfalse");
     TEST_ASSERT_EQUAL_MESSAGE(0, steps.count, "TEMP@N行なし: count=0");
 
     remove(TEST_FIXTURE_FILENAME);
-    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME), "ファイルなし: 戻り値はfalse");
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME), "ファイルなし: 戻り値はfalse");
     TEST_ASSERT_EQUAL_MESSAGE(0, steps.count, "ファイルなし: count=0");
 }
 
-/* FIXTURE_TEMP_STEP_MAXを超えた行は無視することを確認する */
+/* FIXTURE_SENSOR_STEP_MAXを超えた行は無視することを確認する */
 static void test_temp_steps_max(void) {
     char text[512] = "";
-    for (int n = 1; n <= (int)FIXTURE_TEMP_STEP_MAX + 1; n++) {
+    for (int n = 1; n <= (int)FIXTURE_SENSOR_STEP_MAX + 1; n++) {
         char line[32];
         (void)snprintf(line, sizeof(line), "TEMP@%d=%d\n", n, 50 + n);
         strcat(text, line);
     }
     write_raw(TEST_FIXTURE_FILENAME, text);
-    FixtureTempSteps steps;
-    (void)fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME);
-    TEST_ASSERT_EQUAL_MESSAGE(FIXTURE_TEMP_STEP_MAX, steps.count, "上限までだけ読み込む");
-    uint8_t temp = 0U;
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, (int)FIXTURE_TEMP_STEP_MAX + 1, &temp));
-    TEST_ASSERT_EQUAL_MESSAGE(50 + (int)FIXTURE_TEMP_STEP_MAX, temp, "上限を超えた行(N=17)は無視し、N=16の値を使う");
+    FixtureSensorSteps steps;
+    (void)fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME);
+    TEST_ASSERT_EQUAL_MESSAGE(FIXTURE_SENSOR_STEP_MAX, steps.count, "上限までだけ読み込む");
+    uint16_t temp = 0U;
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, (int)FIXTURE_SENSOR_STEP_MAX + 1, &temp));
+    TEST_ASSERT_EQUAL_MESSAGE(50 + (int)FIXTURE_SENSOR_STEP_MAX, temp, "上限を超えた行(N=17)は無視し、N=16の値を使う");
 }
 
 /* TEMP@N行があっても、fixture_applyとfixture_load_ignitionの結果は変わらないことを確認する */
@@ -324,16 +324,80 @@ static void test_temp_steps_open_and_short(void) {
         "TEMP@5=80\n"
         "TEMP@7=SHORT\n"
         "TEMP@9=open\n");
-    FixtureTempSteps steps;
-    TEST_ASSERT_TRUE(fixture_load_temp_steps(&steps, TEST_FIXTURE_FILENAME));
+    FixtureSensorSteps steps;
+    TEST_ASSERT_TRUE(fixture_load_sensor_steps(&steps, SENSOR_TEMP, TEST_FIXTURE_FILENAME));
     TEST_ASSERT_EQUAL_MESSAGE(3, steps.count, "小文字のopenの行は無視し、3行読み込む");
-    uint8_t temp = 70U;
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 3, &temp));
+    uint16_t temp = 70U;
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 3, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(FIXTURE_TEMP_OPEN, temp, "3秒目: 断線の値");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 5, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 5, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(80, temp, "5秒目: 正しい値に戻る");
-    TEST_ASSERT_TRUE(fixture_temp_at(&steps, 9, &temp));
+    TEST_ASSERT_TRUE(fixture_sensor_at(&steps, 9, &temp));
     TEST_ASSERT_EQUAL_MESSAGE(FIXTURE_TEMP_SHORT, temp, "9秒目: 短絡の値のまま（TEMP@9は無視）");
+}
+
+/* SPEED@N・RPM@N行も、TEMP@Nと同じ決め方になり、センサごとに自分の行だけを読むことを確認する（Day88） */
+static void test_speed_rpm_steps_switch_by_sample(void) {
+    write_raw(TEST_FIXTURE_FILENAME,
+        "MODE=FIXED\n"
+        "SPEED@3=110\n"
+        "RPM@5=4500\n"
+        "RPM@6=6000\n"
+        "TEMP@4=90\n");
+    FixtureSensorSteps speed;
+    FixtureSensorSteps rpm;
+    TEST_ASSERT_TRUE(fixture_load_sensor_steps(&speed, SENSOR_SPEED, TEST_FIXTURE_FILENAME));
+    TEST_ASSERT_TRUE(fixture_load_sensor_steps(&rpm, SENSOR_RPM, TEST_FIXTURE_FILENAME));
+    TEST_ASSERT_EQUAL_MESSAGE(1, speed.count, "SPEED@Nの行だけを読む（RPM@N・TEMP@Nは読まない）");
+    TEST_ASSERT_EQUAL_MESSAGE(2, rpm.count, "RPM@Nの行だけを読む");
+
+    uint16_t value = 0U;
+    TEST_ASSERT_FALSE_MESSAGE(fixture_sensor_at(&speed, 2, &value), "2秒目: 車速の行は当てはまらない");
+    TEST_ASSERT_TRUE(fixture_sensor_at(&speed, 3, &value));
+    TEST_ASSERT_EQUAL_MESSAGE(110, value, "3秒目: SPEED@3の値");
+    TEST_ASSERT_TRUE(fixture_sensor_at(&rpm, 6, &value));
+    TEST_ASSERT_EQUAL_MESSAGE(6000, value, "6秒目: RPM@6の値（255を超える値も入る）");
+}
+
+/* 車速・回転数では、値域外の数値・OPEN・SHORT・キーの書き間違いの行を無視することを確認する */
+static void test_speed_rpm_steps_ignore_invalid_lines(void) {
+    write_raw(TEST_FIXTURE_FILENAME,
+        "SPEED@3=121\n"
+        "SPEED@3=-1\n"
+        "SPEED@3=OPEN\n"
+        "SPEED@0=50\n"
+        "SPEED@3x=50\n"
+        "SPEEDX@3=50\n"
+        "RPM@2=6001\n"
+        "RPM@2=SHORT\n");
+    FixtureSensorSteps steps;
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_SPEED, TEST_FIXTURE_FILENAME), "車速: 不正な行のみ");
+    TEST_ASSERT_EQUAL(0, steps.count);
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_sensor_steps(&steps, SENSOR_RPM, TEST_FIXTURE_FILENAME), "回転数: 不正な行のみ");
+    TEST_ASSERT_EQUAL(0, steps.count);
+}
+
+/* fixture_apply_sensor_steps：当てはまる行があるセンサだけ、dataの値を差し替えることを確認する */
+static void test_apply_sensor_steps(void) {
+    write_raw(TEST_FIXTURE_FILENAME, "SPEED@3=110\nRPM@5=4500\nTEMP@4=OPEN\n");
+    FixtureSensorSteps steps[SENSOR_COUNT];
+    for (int i = 0; i < (int)SENSOR_COUNT; i++) {
+        (void)fixture_load_sensor_steps(&steps[i], (SensorId)i, TEST_FIXTURE_FILENAME);
+    }
+    VehicleSensorData data = { .speed = 50U, .rpm = 2000U, .temperature = 70U };
+
+    fixture_apply_sensor_steps(steps, 2, &data);
+    TEST_ASSERT_EQUAL_MESSAGE(50, data.speed, "2秒目: 車速は変わらない");
+    TEST_ASSERT_EQUAL_MESSAGE(2000, data.rpm, "2秒目: 回転数は変わらない");
+    TEST_ASSERT_EQUAL_MESSAGE(70, data.temperature, "2秒目: 水温は変わらない");
+
+    fixture_apply_sensor_steps(steps, 4, &data);
+    TEST_ASSERT_EQUAL_MESSAGE(110, data.speed, "4秒目: SPEED@3の値");
+    TEST_ASSERT_EQUAL_MESSAGE(2000, data.rpm, "4秒目: 回転数はまだ変わらない");
+    TEST_ASSERT_EQUAL_MESSAGE(FIXTURE_TEMP_OPEN, data.temperature, "4秒目: TEMP@4の断線の値");
+
+    fixture_apply_sensor_steps(steps, 5, &data);
+    TEST_ASSERT_EQUAL_MESSAGE(4500, data.rpm, "5秒目: RPM@5の値");
 }
 
 /* IGNITION@N行：N秒目より前は当てはまらず、N秒目以降は一番大きいNの状態になることを確認する（行の順番にはよらない） */
@@ -442,6 +506,9 @@ int main(void) {
     RUN_TEST(test_apply_temp_open_and_short);
     RUN_TEST(test_apply_temp_open_short_strict);
     RUN_TEST(test_temp_steps_open_and_short);
+    RUN_TEST(test_speed_rpm_steps_switch_by_sample);
+    RUN_TEST(test_speed_rpm_steps_ignore_invalid_lines);
+    RUN_TEST(test_apply_sensor_steps);
     RUN_TEST(test_ignition_steps_switch_by_sample);
     RUN_TEST(test_ignition_steps_invalid_and_duplicate);
     RUN_TEST(test_ignition_steps_absent);
