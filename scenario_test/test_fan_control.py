@@ -1,4 +1,4 @@
-"""冷却ファン制御・水温センサ故障時の冷却ファン制御（docs/scenarios.md）の結合テスト。
+"""冷却ファン制御・水温センサ故障時の冷却ファン制御（docs/scenarios.md）と、通信故障のうちファン制御ECUの動き（C4・C6）の結合テスト。
 
 fixture.txtのTEMP@N行で実行の途中に水温を変え、sensor_sim_virtual（時間を仮想化した検証用のビルド）を
 外から実行して期待結果と照合する。`make scenario`で実行する。仮想時間版はタスクが常に周期ちょうどに動き、
@@ -77,7 +77,7 @@ def meter_value(samples, number, message, key):
 
 
 class FanHysteresisTest(unittest.TestCase):
-    """冷却ファン制御：水温の上下に対し、ON閾値でON・閾値の間は保持・OFF閾値でOFFになる。"""
+    """N6・H1・H2・H3・H4：冷却ファン制御：水温の上下に対し、ON閾値でON・閾値の間は保持・OFF閾値でOFFになる。"""
 
     @classmethod
     def setUpClass(cls):
@@ -116,7 +116,7 @@ class FanHysteresisTest(unittest.TestCase):
 
 
 class FanSensorFaultTest(unittest.TestCase):
-    """水温センサ故障時の冷却ファン制御：確定中も復帰後もファンを止めず、水温が下がってからOFFにする。"""
+    """H4・T1・T2・T4・T5・F10（水温だけ）：水温センサ故障時の冷却ファン制御：確定中も復帰後もファンを止めず、水温が下がってからOFFにする。"""
 
     @classmethod
     def setUpClass(cls):
@@ -239,7 +239,7 @@ START_OPEN_FIXTURE = (
 
 
 class FanHoldAfterSensorFaultTest(unittest.TestCase):
-    """故障の前の要求がOFFのまま故障し、高温で直る場合も、復帰の瞬間にファンを止めない（Phase27）。
+    """H4・T1・T3・T6：故障の前の要求がOFFのまま故障し、高温で直る場合も、復帰の瞬間にファンを止めない（Phase27）。
     水温センサの確定異常の解除は、解除後の水温より先に届く。使える水温が決まるまではONを保つ"""
 
     @classmethod
@@ -272,6 +272,46 @@ class FanHoldAfterSensorFaultTest(unittest.TestCase):
         expected = [0] * 2 + [1] * 18
         actual = [meter_value(self.samples, n, "FanStatus", "fan") for n in range(1, 21)]
         self.assertEqual(expected, actual)
+
+
+# 警告灯データ（確定異常のビット）の送信だけを2.5〜12.5秒目に止める。4秒目に途絶、14秒目に回復する。
+# ゲージデータ（水温の値）は届き続ける。test_fault_occurrence.pyのDROP_FAULT_STATUSと同じ
+DROP_FAULT_STATUS = "MODE=DROP\nTARGET=FAULT_STATUS\nSTART_MS=2500\nEND_MS=12500\n"
+FLAT_70_FIXTURE = "MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=70\nIGNITION=ON\n"
+# 途絶前は70℃（要求はOFF）。途絶中の6秒目に100℃（ON閾値以上）、10秒目に92℃（閾値の間）になり、92℃のまま回復する
+RISE_DURING_LOSS_FIXTURE = "MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=70\nTEMP@6=100\nTEMP@10=92\nIGNITION=ON\n"
+
+
+class FanFaultStatusLostTest(unittest.TestCase):
+    """C4・C6：通信故障のファン制御ECU：警告灯データだけが途絶してもファンをONにし、途絶中に届いた水温は判断に使わない。
+    ゲージデータも止まる条件はtest_engine_stall_and_corruption.pyのEngineStallTestにあるが、
+    そこではゲージデータの途絶だけでもONになるため、警告灯データの途絶を見ていなくても通ってしまう（Day88）"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flat = run_sensor_sim({"fixture.txt": FLAT_70_FIXTURE, "can_fault.txt": DROP_FAULT_STATUS},
+                                  SENSOR_SIM_VIRTUAL)
+        cls.rise = run_sensor_sim({"fixture.txt": RISE_DURING_LOSS_FIXTURE, "can_fault.txt": DROP_FAULT_STATUS},
+                                  SENSOR_SIM_VIRTUAL)
+
+    def test_loss_and_recovery_samples(self):
+        """前提：2つとも4サンプル目に途絶、14サンプル目に回復する"""
+        for result in (self.flat, self.rise):
+            self.assertEqual(0, result.returncode)
+            samples = split_samples(result.stdout.splitlines())
+            self.assertIn("[CAN] FaultStatus link lost", samples[4])
+            self.assertIn("[CAN] FaultStatus link recovered", samples[14])
+
+    def test_on_while_fault_status_lost(self):
+        """C4：警告灯データだけの途絶が確定した4秒目にON、回復した14秒目に通常の判断（70℃なのでOFF）に戻る"""
+        events = fan_events(split_samples(self.flat.stdout.splitlines()))
+        self.assertEqual({4: "[FAN] Fan ON (link lost)", 14: "[FAN] Fan OFF"}, events)
+
+    def test_temp_received_during_loss_not_used(self):
+        """C6：途絶中に届いた100℃で要求をONに変えないので、回復後は途絶前の要求（OFF）の続きから判断し、
+        閾値の間の92℃ではOFFになる。途絶中の水温で判断を更新すると、92℃ではONを保ち続ける"""
+        events = fan_events(split_samples(self.rise.stdout.splitlines()))
+        self.assertEqual({4: "[FAN] Fan ON (link lost)", 14: "[FAN] Fan OFF"}, events)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""CANでの診断（UDS、docs/scenarios.mdの診断コマンド）の結合テスト（Phase30）。
+"""CANでの診断（UDS、docs/scenarios.mdの整備工場での診断）の結合テスト（Phase30）。
 
 スキャンツール役（sim/uds_tester.c）に、uds_request.txtで「何サンプル目の後に何を送るか」を渡して実行し、
 [TESTER]の行に出た要求と応答の組を、期待した応答と照合する。何サンプル目に何が返るかまで照合するため、
@@ -58,7 +58,7 @@ def run_with_requests(fixture, requests):
 
 
 class UdsReadAndClearTest(unittest.TestCase):
-    """異常中・回復後・消去後に、記録の件数の読み出しと全消去が期待した応答を返す。"""
+    """U1・U2・U3：異常中・回復後・消去後に、記録の件数の読み出しと全消去が期待した応答を返す。"""
 
     @classmethod
     def setUpClass(cls):
@@ -110,7 +110,7 @@ class UdsReadAndClearTest(unittest.TestCase):
 
 
 class UdsIgnitionOffTest(unittest.TestCase):
-    """イグニッションOFFの間はエンジン監視ECUに電気が来ていないので応答せず、ONに戻すと応答する。"""
+    """U5：イグニッションOFFの間はエンジン監視ECUに電気が来ていないので応答せず、ONに戻すと応答する。"""
 
     @classmethod
     def setUpClass(cls):
@@ -141,7 +141,7 @@ class UdsIgnitionOffTest(unittest.TestCase):
 
 
 class UdsNegativeResponseTest(unittest.TestCase):
-    """対応していない要求には、決めた理由（NRC）の否定応答を返し、記録は消えない。"""
+    """U4：対応していない要求には、決めた理由（NRC）の否定応答を返し、記録は消えない。"""
 
     @classmethod
     def setUpClass(cls):

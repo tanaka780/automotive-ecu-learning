@@ -62,7 +62,7 @@ def split_samples(lines):
 
 
 class SingleSensorFaultTest(unittest.TestCase):
-    """車速だけがCRITICALのまま、イグニッションON固定で20サンプル実行する。"""
+    """F1・F2・F3・F5・F7・F9：車速だけがCRITICALのまま、イグニッションON固定で20サンプル実行する。"""
 
     @classmethod
     def setUpClass(cls):
@@ -128,7 +128,7 @@ class SingleSensorFaultTest(unittest.TestCase):
 
 
 class MultiSensorFaultTest(unittest.TestCase):
-    """車速の危険と水温のショート（値域外）が同時に続いたまま、イグニッションON固定で20サンプル実行する（仮想時間版）。"""
+    """F6・F7・T4：車速の危険と水温のショート（値域外）が同時に続いたまま、イグニッションON固定で20サンプル実行する（仮想時間版）。"""
 
     @classmethod
     def setUpClass(cls):
@@ -178,7 +178,7 @@ class MultiSensorFaultTest(unittest.TestCase):
 
 
 class RpmSensorFaultTest(unittest.TestCase):
-    """回転数だけがCRITICALのまま、イグニッションON固定で20サンプル実行する（仮想時間版）。
+    """F7・F9：回転数だけがCRITICALのまま、イグニッションON固定で20サンプル実行する（仮想時間版）。
     温度・速度の条件では立たない、警告灯データの回転数のビットを確かめる。"""
 
     @classmethod
@@ -213,7 +213,7 @@ class RpmSensorFaultTest(unittest.TestCase):
 
 
 class TempOverheatTest(unittest.TestCase):
-    """水温だけが値域内の危険（115℃、オーバーヒート）のまま、イグニッションON固定で20サンプル実行する（仮想時間版）。
+    """F8・O1・O2・O3：水温だけが値域内の危険（115℃、オーバーヒート）のまま、イグニッションON固定で20サンプル実行する（仮想時間版）。
     水温の危険が続いても、センサの故障とは確定せず、本当の水温のまま扱い、警告灯データで高温を知らせることを確かめる（Phase27）"""
 
     @classmethod
@@ -274,7 +274,7 @@ OVERHEAT_THEN_SHORT_FIXTURE = (
 
 
 class OverheatThenSensorFaultTest(unittest.TestCase):
-    """オーバーヒートの途中で水温センサが壊れ、高温のまま直る（仮想時間版）。
+    """F4・F10（水温だけ）・T5・T6・T7：オーバーヒートの途中で水温センサが壊れ、高温のまま直る（仮想時間版）。
     オーバーヒートとセンサの故障は見分けられないので、高温の通知を残して安全側に倒すことを確かめる（Phase27）"""
 
     @classmethod
@@ -337,7 +337,7 @@ OVERHEAT_CLEARS_FIXTURE = "MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=115\nTEMP@5=100\
 
 
 class OverheatClearsTest(unittest.TestCase):
-    """水温が危険の閾値以下に下がると、高温の通知が解除される（仮想時間版、Phase27）"""
+    """O4：水温が危険の閾値以下に下がると、高温の通知が解除される（仮想時間版、Phase27）"""
 
     @classmethod
     def setUpClass(cls):
@@ -365,7 +365,7 @@ OVERHEAT_HOVER_FIXTURE = ("MODE=FIXED\nSPEED=50\nRPM=2000\nTEMP=105\nIGNITION=ON
 
 
 class OverheatHoverTest(unittest.TestCase):
-    """水温が危険の閾値の付近で上下しても、高温の通知は切り替わり続けず、切る閾値（危険の閾値-5℃）まで
+    """O4：水温が危険の閾値の付近で上下しても、高温の通知は切り替わり続けず、切る閾値（危険の閾値-5℃）まで
     下がったときに解除される（仮想時間版、Phase33）"""
 
     @classmethod
@@ -421,7 +421,7 @@ METER_TEMP_70 = "[METER] EngineStatus[OK] speed=50 rpm=2000 temp=70"
 
 
 class FaultStatusLostMeterTest(unittest.TestCase):
-    """警告灯データが途絶している間は、届いた水温が本当の値か差し替えた常温か分からないので、メーターは「--」と表示する
+    """C1・C2・C6：警告灯データが途絶している間は、届いた水温が本当の値か差し替えた常温か分からないので、メーターは「--」と表示する
     （仮想時間版、Phase29の完了後）。途絶前のビットのままだと、途絶中にセンサが壊れたとき常温（25）を表示していた"""
 
     @classmethod

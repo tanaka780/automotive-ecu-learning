@@ -42,7 +42,7 @@ def lamp_changes(files):
 class MeterLampsTest(unittest.TestCase):
 
     def test_L1_L2_L8_check_then_follow_without_fault(self):
-        """L1・L2・L8：異常が無いとき、エンジンをかけた1サンプル目から3秒間（3サンプル分）は2つとも点き、
+        """N5・L1・L2・L8：異常が無いとき、エンジンをかけた1サンプル目から3秒間（3サンプル分）は2つとも点き、
         4サンプル目に2つとも消える。灯が変わった2回だけ行が出る"""
         code, changes, outside = lamp_changes({"fixture.txt": fixture(temp=70)})
         self.assertEqual(0, code)
@@ -62,7 +62,7 @@ class MeterLampsTest(unittest.TestCase):
         self.assertEqual([(1, 1, 1), (4, 1, 0), (10, 0, 0)], changes)
 
     def test_L4_temp_lamp_follows_overheat(self):
-        """L4：オーバーヒート（7サンプル目に118℃）で水温警告灯だけが点き、切る閾値以下（91℃）に下がった
+        """O3・L4：オーバーヒート（7サンプル目に118℃）で水温警告灯だけが点き、切る閾値以下（91℃）に下がった
         13サンプル目に消える。エンジン警告灯は点かない"""
         _, changes, _ = lamp_changes({"fixture.txt": fixture(temp=70, extra="TEMP@7=118\nTEMP@13=91\n")})
         self.assertEqual([(1, 1, 1), (4, 0, 0), (7, 0, 1), (13, 0, 0)], changes)

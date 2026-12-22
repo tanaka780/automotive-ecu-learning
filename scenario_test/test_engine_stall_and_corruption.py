@@ -43,6 +43,7 @@ def run(files):
 
 
 class EngineStallTest(unittest.TestCase):
+    """C4・C9：エンジン監視ECUの判断が止まり、警告灯データを送るのをやめる"""
 
     def test_stall_lights_both_lamps_and_hides_temp(self):
         """70℃で5サンプル目の後（4.5〜9.5秒）にサンプルの処理を止めると、エンジン監視ECUは警告灯データを送るのをやめる。
@@ -70,6 +71,7 @@ class EngineStallTest(unittest.TestCase):
 
 
 class FaultStatusCorruptionTest(unittest.TestCase):
+    """C1・C2・C8：警告灯データのフレームが途中で化ける"""
 
     def test_single_flip_changes_nothing(self):
         """水温センサの断線（確定異常）中に、警告灯データの水温のビットを1回だけ（8.2秒）反転させても、

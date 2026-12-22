@@ -20,6 +20,7 @@ test_dtc_status
 test_can_diag
 test_can_fault
 test_fan_ctrl
+test_meter_lamp
 test_fan_ecu
 test_uds
 test_uds_tester

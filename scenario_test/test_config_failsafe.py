@@ -27,7 +27,7 @@ BROKEN_CONFIG = "ALERT_SPEED_MAX=abc\nGARBAGE\nSTATUS_TEMP_CRIT=999\n"
 
 
 class NoConfigFirstBootTest(unittest.TestCase):
-    """config.txtが無く、dtc_data.txtも無い状態（初回起動相当）で起動する。"""
+    """S1・S2・S3・S4：config.txtが無く、dtc_data.txtも無い状態（初回起動相当）で起動する。"""
 
     @classmethod
     def setUpClass(cls):
@@ -58,7 +58,7 @@ class NoConfigFirstBootTest(unittest.TestCase):
 
 
 class NoConfigWithSavedDtcTest(unittest.TestCase):
-    """config.txtだけが無い状態で起動する。
+    """P8：config.txtだけが無い状態で起動する。
 
     空のディレクトリではdtc_data.txtも無いため、POSTはconfig.txtの有無に関係なく失敗する。
     読み込めるdtc_data.txtを先に置き、POSTの失敗がconfig.txtによるものだと切り分ける。
@@ -79,7 +79,7 @@ class NoConfigWithSavedDtcTest(unittest.TestCase):
 
 
 class BrokenConfigTest(unittest.TestCase):
-    """config.txtはあるが内容が壊れている状態で起動する（dtc_data.txtは読み込める）。"""
+    """S1・S3・S5・P8：config.txtはあるが内容が壊れている状態で起動する（dtc_data.txtは読み込める）。"""
 
     @classmethod
     def setUpClass(cls):

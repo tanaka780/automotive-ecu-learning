@@ -42,7 +42,7 @@ FIRST_FREEZE_FRAME = "[DTC] Freeze Frame (trigger: Overheat) Speed: 50 km/h RPM:
 
 
 class PowerCycleTest(unittest.TestCase):
-    """1回目の起動で記録したDTCが、2回目・3回目の起動に引き継がれる。"""
+    """P1・P2・P3・P5・P6・P8：1回目の起動で記録したDTCが、2回目・3回目の起動に引き継がれる。"""
 
     @classmethod
     def setUpClass(cls):
@@ -110,7 +110,7 @@ OLD_FORMAT_DTC_DATA = "3\n2\n1\n2\n4\n1\n1\n0\n110\n2000\n70\n"
 
 
 class OldFormatSaveFileTest(unittest.TestCase):
-    """前の形（値11個）のdtc_data.txtを置いて起動する（Phase28）。
+    """P7・P8：前の形（値11個）のdtc_data.txtを置いて起動する（Phase28）。
 
     イグニッションOFF固定で動かし、最後に表示されるDTCを「起動直後に読み込まれた内容」として見る
     （PowerCycleTestの2回目と同じ見方）。
@@ -167,7 +167,7 @@ def split_samples(lines):
 
 
 class InRunRestartTest(unittest.TestCase):
-    """実行の途中でエンジンを切ってかけ直すと、起動し直したときと同じく数え直し、故障の確定をやり直す。"""
+    """P4：実行の途中でエンジンを切ってかけ直すと、起動し直したときと同じく数え直し、故障の確定をやり直す。"""
 
     @classmethod
     def setUpClass(cls):
@@ -221,7 +221,7 @@ LINK_ECUS = ("[CAN]", "[FAN]")   # 途絶を見つけて記録する、メータ
 
 
 class InRunRestartLinkTest(unittest.TestCase):
-    """通信の途絶の途中でかけ直すと、受信するECUも起動したときと同じく、かけ直してから3回受け取れないときに途絶とする。
+    """C1・C2・C3・C7：通信の途絶の途中でかけ直すと、受信するECUも起動したときと同じく、かけ直してから3回受け取れないときに途絶とする。
     通信故障はPhase25で対象外としたが、かけ直したときの扱いをエンジン監視ECUとそろえたことを確かめるため、ここで扱う。"""
 
     @classmethod
@@ -267,7 +267,7 @@ FAN_NOTHING = ("[FAN-DTC] FaultStatus   NONE     link lost occurrences: 0",
 
 
 class LinkRecordPowerCycleTest(unittest.TestCase):
-    """通信の途絶の記録が、それを見つけたECUごとのファイルに保存され、次の起動で引き継がれる（Phase29）。
+    """C1・C2・C3・C5・D1・D2・P9：通信の途絶の記録が、それを見つけたECUごとのファイルに保存され、次の起動で引き継がれる（Phase29）。
 
     1回目：途絶を起こしてON固定、2回目：OFF固定（読み込んだ記録がそのまま表示される）、3回目：1回目と同じ条件、
     4回目：OFF固定で点検コマンド"clear"を入力、5回目：OFF固定（4回目に消して保存した記録が読み込まれる）。
