@@ -161,6 +161,38 @@ bool fixture_load_ignition(IgnitionState *state, const char *filename) {
     return true;
 }
 
+/* fixture_load_ignitionと同じく、同じファイルをもう一度開いてTEMP_MODELの行だけを読む（Phase35） */
+bool fixture_load_temp_model(const char *filename) {
+    FILE *fp = fopen(filename, "r");
+    if (fp == NULL) {
+        return false;   /* ファイルが無いことはfixture_applyがログに出しているため、ここでは出さない */
+    }
+
+    bool enabled = false;
+    char line[FIXTURE_LINE_SIZE];
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        char key[FIXTURE_LINE_SIZE];
+        char str_value[FIXTURE_LINE_SIZE];
+        if ((sscanf(line, "%63[^=]=%63s", key, str_value) != 2) || (strcmp(key, "TEMP_MODEL") != 0)) {
+            continue;
+        }
+        if (strcmp(str_value, "ON") == 0) {
+            enabled = true;
+        } else if (strcmp(str_value, "OFF") == 0) {
+            enabled = false;
+        } else {
+            /* ON/OFF以外の値は無視する */
+        }
+    }
+    /* 読み込みモードのfcloseのため、失敗しても既読データの正しさに影響しない。戻り値は(void)で明示的に無視する（MISRA 17.7） */
+    (void)fclose(fp);
+
+    if (enabled) {
+        log_print_leveled(LOG_INFO, "FIXTURE", "Temp model: ON");
+    }
+    return enabled;
+}
+
 /* センサごとの、@Nの行のキー（"SPEED"なら"SPEED@N="）と、読み込んだときのログに出す名前 */
 static const char *const FIXTURE_STEP_KEY[SENSOR_COUNT]  = { "SPEED", "RPM", "TEMP" };
 static const char *const FIXTURE_STEP_NAME[SENSOR_COUNT] = { "Speed", "RPM", "Temp" };

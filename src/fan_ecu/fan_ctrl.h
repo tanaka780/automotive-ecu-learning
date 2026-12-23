@@ -24,4 +24,9 @@ typedef enum {
    戻り値 : 水温による今回の要求 */
 FanState fan_ctrl_decide(uint8_t temp, FanState current);
 
+/* 水温によるファン要求がONの間に、ファンを回す割合 [%] を、水温と車速の表から決める（Phase35）。
+   表の間の値は補間し、表の外は端の値にする。小数は切り捨てる。
+   ONにするかどうかはfan_ctrl_decideが決めるので、OFFの間は呼ばない（呼び出し側が0%にする） */
+uint8_t fan_ctrl_percent(uint8_t temp, uint8_t speed);
+
 #endif /* FAN_CTRL_H */

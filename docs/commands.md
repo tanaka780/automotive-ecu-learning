@@ -12,7 +12,7 @@ make check_deps
 
 ## 単体テストの対象
 
-テスト（diag.c・persist.c・stats.c・alert.c・ignition.c・cmd.c・config.c・fixture.c・validate.c・faultmgr.c・timer.c・scheduler.c・debounce.c・can.c・dtc_status.c・can_diag.c・can_fault.c・fan_ctrl.c・fan_ecu.c・uds.c・uds_tester.c・task_stall.c の動作確認、固定値データ使用。Phase13より[Unity](https://github.com/ThrowTheSwitch/Unity)形式に統一）:
+テスト（diag.c・persist.c・stats.c・alert.c・ignition.c・cmd.c・config.c・fixture.c・validate.c・faultmgr.c・timer.c・scheduler.c・debounce.c・can.c・dtc_status.c・can_diag.c・can_fault.c・fan_ctrl.c・fan_ecu.c・uds.c・uds_tester.c・task_stall.c・plant.c の動作確認、固定値データ使用。Phase13より[Unity](https://github.com/ThrowTheSwitch/Unity)形式に統一）:
 
 ```bash
 make test

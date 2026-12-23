@@ -483,6 +483,25 @@ static void test_ignition_steps_do_not_change_others(void) {
     TEST_ASSERT_EQUAL_MESSAGE(70, data.temperature, "fixture_applyの結果に影響しない");
 }
 
+/* TEMP_MODEL=ONの行があるときだけtrueを返すことを確認する（Phase35） */
+static void test_temp_model(void) {
+    write_raw(TEST_FIXTURE_FILENAME, "MODE=FIXED\nTEMP=90\nTEMP_MODEL=ON\n");
+    TEST_ASSERT_TRUE_MESSAGE(fixture_load_temp_model(TEST_FIXTURE_FILENAME), "TEMP_MODEL=ON: true");
+    VehicleSensorData data;
+    sensor_init(&data);
+    TEST_ASSERT_TRUE(fixture_apply(&data, TEST_FIXTURE_FILENAME));
+    TEST_ASSERT_TRUE_MESSAGE(data.temperature == 90, "TEMP_MODELの行があっても、TEMP=の値は変わらない");
+
+    write_raw(TEST_FIXTURE_FILENAME, "MODE=FIXED\nTEMP=90\n");
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_model(TEST_FIXTURE_FILENAME), "行なし: false");
+    write_raw(TEST_FIXTURE_FILENAME, "TEMP_MODEL=on\nTEMP_MODEL=1\nTEMP_MODEL=\nTEMP_MODELS=ON\n");
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_model(TEST_FIXTURE_FILENAME), "不正な行のみ: false");
+    write_raw(TEST_FIXTURE_FILENAME, "TEMP_MODEL=ON\nTEMP_MODEL=OFF\n");
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_model(TEST_FIXTURE_FILENAME), "ONの後にOFF: 後勝ちでfalse");
+    remove(TEST_FIXTURE_FILENAME);
+    TEST_ASSERT_FALSE_MESSAGE(fixture_load_temp_model(TEST_FIXTURE_FILENAME), "ファイルなし: false");
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -509,6 +528,7 @@ int main(void) {
     RUN_TEST(test_speed_rpm_steps_switch_by_sample);
     RUN_TEST(test_speed_rpm_steps_ignore_invalid_lines);
     RUN_TEST(test_apply_sensor_steps);
+    RUN_TEST(test_temp_model);
     RUN_TEST(test_ignition_steps_switch_by_sample);
     RUN_TEST(test_ignition_steps_invalid_and_duplicate);
     RUN_TEST(test_ignition_steps_absent);

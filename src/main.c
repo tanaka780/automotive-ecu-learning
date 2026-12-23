@@ -24,6 +24,7 @@
 #include "uds.h"
 #include "uds_tester.h"
 #include "task_stall.h"
+#include "plant.h"
 
 /* サンプルの周期 [ms]。以前はsleep(1)で固定1秒待っていたが、Timerによる経過時間ベースの
    周期判定（Phase18）を経て、周期待ち・タスク呼び出しをSchedulerに委譲した（Phase19） */
@@ -59,6 +60,9 @@ typedef struct {
     CanBus            *can_bus;
     const CanFaultConfig *can_fault;   /* CAN Fault Injection設定（Phase22）。送信をラップする際に使う */
     TaskStallConfig   *task_stall;     /* task_stall.txtで指定した期間だけ、このタスクを呼ばない（Phase34） */
+    bool               temp_model;     /* fixture.txtのTEMP_MODEL=ONで、水温をモデルで決める場合true（Phase35） */
+    Plant             *plant;          /* 水温のモデル。temp_modelのときだけ使う */
+    const FanEcuState *fan_state;      /* モデルに渡すファンの出力を読むだけ。エンジン監視ECU役の判断には使わない */
 } SampleCycleContext;
 
 /* エンジンECU役の警告灯データ送信タスク(run_can_send_fault_status)が参照するポインタ一式（Phase20）。
@@ -86,12 +90,32 @@ typedef struct {
     TaskStallConfig *task_stall;   /* task_stall.txtで指定した期間だけ、受信のタスクを呼ばない */
 } FanReceiveContext;
 
+/* 試験台：水温のモデルを、前回呼ばれてからの1秒分だけ進める（Phase35）。その1秒の間の状態を使うので、
+   このサンプルで値を更新する前の、イグニッション・回転数・車速・ファンの出力を渡す。
+   最初のサンプルより前は、まだ1秒たっていないので進めない。
+   ctxをconstにすると、cppcheckのMISRAアドオンが、plantを渡すところをconstを外すキャスト（11.8）と
+   誤って報告するため、constは付けない */
+static void step_temp_model(SampleCycleContext *ctx) {
+    if ((!ctx->temp_model) || (ctx->sample_index == 0)) {
+        return;
+    }
+    PlantInput input = {
+        .engine_on   = (ctx->ignition->current == IGNITION_ON),
+        .rpm         = ctx->sensor_data->rpm,
+        .speed       = ctx->sensor_data->speed,
+        .fan_percent = (ctx->fan_state->output == FAN_ON) ? 100U : 0U,
+    };
+    plant_step(ctx->plant, &input);
+}
+
 /* 1サンプル分の処理（旧main.cのforループ本体）。Schedulerから周期(SAMPLE_PERIOD_MS)ごとに呼ばれる。
    CAN送受信タスク（200ms周期、Phase20）が同じSchedulerに混在する現在は、1回のscheduler_run_due呼び出し
    がこのタスクを実行するとは限らないため、sample_indexはmain()側ではなくここで自己インクリメントし、
    main()はsample_indexがSAMPLE_COUNTに達するまでscheduler_run_dueを呼び続ける形にする */
 static void run_sample_cycle(void *context) {
     SampleCycleContext *ctx = (SampleCycleContext *)context;
+    /* ECUの処理が止まっていても本当の水温は変わるので、止める判定より前で進める（Phase35） */
+    step_temp_model(ctx);
     /* task_stall.txtで止める期間なら、サンプルの番号も進めずに戻り、エンジン監視ECU役の処理が止まった状態を
        再現する。警告灯データの送信は別のタスクなので、止まる前の状態を送り続ける（Phase34） */
     if (task_stall_should_skip(ctx->task_stall, TASK_STALL_ENGINE_SAMPLE)) {
@@ -128,6 +152,9 @@ static void run_sample_cycle(void *context) {
         if (!ctx->fixture_fixed) {
             sensor_update(ctx->sensor_data);              /* 固定値注入が無ければセンサ値を更新する (書く) */
         } else {
+            if (ctx->temp_model) {
+                ctx->sensor_data->temperature = plant_get_temp(ctx->plant);   /* センサが正常なら、本当の水温を読む */
+            }
             /* SPEED@N・RPM@N・TEMP@N行があれば、このサンプルで使う値に差し替える。当てはまる行が無ければSPEED=等の値のまま */
             fixture_apply_sensor_steps(ctx->sensor_steps, ctx->sample_index, ctx->sensor_data);
         }
@@ -264,6 +291,11 @@ int main(void) {
     FixtureIgnitionSteps ignition_steps;
     (void)fixture_load_ignition_steps(&ignition_steps, FIXTURE_FILENAME);
 
+    /* fixture.txtにTEMP_MODEL=ONがあれば、TEMP=の値から始めて、水温をモデルで決める（MODE=FIXEDのときだけ、Phase35） */
+    bool temp_model = fixture_fixed && fixture_load_temp_model(FIXTURE_FILENAME);
+    Plant plant;
+    plant_init(&plant, sensor_data.temperature);
+
     VehicleStats stats;              /* 統計データ（全サンプル分を集計） */
     stats_init(&stats);
 
@@ -353,6 +385,9 @@ int main(void) {
         .can_bus       = &can_bus,
         .can_fault     = &can_fault_cfg,
         .task_stall    = &task_stall_cfg,
+        .temp_model    = temp_model,
+        .plant         = &plant,
+        .fan_state     = &fan_state,
     };
 
     /* 警告灯データ送信タスク(エンジンECU役)用。fault_mgrの状態は読むだけで、判断の古さを確かめたかの印だけを書く（Phase34） */

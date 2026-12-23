@@ -53,6 +53,54 @@ static void test_full_cycle(void) {
     TEST_ASSERT_EQUAL_MESSAGE(FAN_OFF, state, "OFF閾値でOFF");
 }
 
+/* ここから割合の表（fan_ctrl_percent、Phase35）。期待値は表の値と、手で計算した値を書く */
+
+/* 表の9点では、表の値そのものになる */
+static void test_percent_on_points(void) {
+    static const uint8_t temps[3]  = { 90U, 95U, 100U };
+    static const uint8_t speeds[3] = { 0U, 40U, 80U };
+    static const uint8_t expected[3][3] = { { 20U, 15U, 10U }, { 60U, 50U, 40U }, { 100U, 100U, 100U } };
+    for (int t = 0; t < 3; t++) {
+        for (int s = 0; s < 3; s++) {
+            TEST_ASSERT_EQUAL_UINT8_MESSAGE(expected[t][s], fan_ctrl_percent(temps[t], speeds[s]), "表の点の値");
+        }
+    }
+}
+
+/* 表の間は補間し、小数は切り捨てる */
+static void test_percent_between_points(void) {
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(36U, fan_ctrl_percent(92U, 0U), "水温の間: (20*3+60*2)/5");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(55U, fan_ctrl_percent(95U, 20U), "車速の間: (60*20+50*20)/40");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(12U, fan_ctrl_percent(90U, 60U), "車速の間: 12.5は12に切り捨てる");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(32U, fan_ctrl_percent(92U, 20U), "両方の間: (17*3+55*2)/5=32.2");
+}
+
+/* 表の外は端の値にする（uint8_tの両端も含む） */
+static void test_percent_outside_points(void) {
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(20U, fan_ctrl_percent(89U, 0U), "水温が表より下");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(20U, fan_ctrl_percent(0U, 0U), "水温が0");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, fan_ctrl_percent(101U, 0U), "水温が表より上");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, fan_ctrl_percent(255U, 255U), "水温も車速も255");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(40U, fan_ctrl_percent(95U, 81U), "車速が表より上");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(40U, fan_ctrl_percent(95U, 255U), "車速が255");
+}
+
+/* どの入力でも100%を超えず、水温が上がって割合が下がることも、車速が上がって割合が上がることもない */
+static void test_percent_never_reverses(void) {
+    for (int t = 0; t <= 255; t++) {
+        for (int s = 0; s <= 255; s++) {
+            uint8_t now = fan_ctrl_percent((uint8_t)t, (uint8_t)s);
+            TEST_ASSERT_TRUE_MESSAGE(now <= 100U, "100%を超えない");
+            if (t > 0) {
+                TEST_ASSERT_TRUE_MESSAGE(now >= fan_ctrl_percent((uint8_t)(t - 1), (uint8_t)s), "水温が上がれば下がらない");
+            }
+            if (s > 0) {
+                TEST_ASSERT_TRUE_MESSAGE(now <= fan_ctrl_percent((uint8_t)t, (uint8_t)(s - 1)), "車速が上がれば上がらない");
+            }
+        }
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -62,6 +110,10 @@ int main(void) {
     RUN_TEST(test_on_turns_off_at_off_threshold);
     RUN_TEST(test_outside_thresholds_ignore_current);
     RUN_TEST(test_full_cycle);
+    RUN_TEST(test_percent_on_points);
+    RUN_TEST(test_percent_between_points);
+    RUN_TEST(test_percent_outside_points);
+    RUN_TEST(test_percent_never_reverses);
 
     return UNITY_END();
 }

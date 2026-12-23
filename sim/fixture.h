@@ -29,6 +29,11 @@ bool fixture_apply(VehicleSensorData *data, const char *filename);
    （呼び出し側はignition_updateによるランダム動作を使う） */
 bool fixture_load_ignition(IgnitionState *state, const char *filename);
 
+/* 指定したファイルにTEMP_MODEL=ONの行があればtrueを返す（Phase35）。水温を固定値ではなく、水温のモデル（plant.c）で
+   決める指定。TEMP=の値は最初の水温として使い、TEMP@N=の行は、その秒からの水温センサの読み値の差し替えとして使う。
+   TEMP_MODEL=OFFの行・ON/OFF以外の値・行が無い・ファイルが無い場合はfalseを返す（ON/OFFの行が2つ以上あれば後勝ち） */
+bool fixture_load_temp_model(const char *filename);
+
 /* SPEED@N・RPM@N・TEMP@N=値 の行を、センサごとに覚えておける数。冷却ファンのON/OFFを確かめる流れ（数回の上下）に足りる数にする */
 #define FIXTURE_SENSOR_STEP_MAX 16U
 
