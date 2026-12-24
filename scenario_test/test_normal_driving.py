@@ -85,7 +85,7 @@ class NormalDrivingTest(unittest.TestCase):
         self.assertFalse([line for line in self.lines if line.startswith("[FAN] Fan ")])
         fan_shown = [line for line in self.lines if line.startswith("[METER] FanStatus")]
         self.assertTrue(fan_shown)
-        self.assertEqual(["[METER] FanStatus[OK] fan=0"] * len(fan_shown), fan_shown)
+        self.assertEqual(["[METER] FanStatus[OK] fan=0 percent=0"] * len(fan_shown), fan_shown)
 
 
 if __name__ == "__main__":

@@ -76,6 +76,6 @@ void can_fault_send_engine_status(const CanFaultConfig *cfg, CanBus *bus, const 
 void can_fault_send_fault_status(const CanFaultConfig *cfg, CanBus *bus, const CanFaultStatus *status);
 
 /* ファン制御ECU役の送信をラップする（ファン状態版、Phase26）。Drop対象の期間は送信しない */
-void can_fault_send_fan_status(const CanFaultConfig *cfg, CanBus *bus, bool fan_on);
+void can_fault_send_fan_status(const CanFaultConfig *cfg, CanBus *bus, const CanFanStatus *status);
 
 #endif /* CAN_FAULT_H */

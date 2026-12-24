@@ -43,6 +43,7 @@ void can_monitor_init(CanMonitor *mon) {
     mon->last_fault_status.fault_temp   = false;
     mon->last_fault_status.overheat     = false;
     mon->last_fan_status.fan_on         = false;
+    mon->last_fan_status.percent        = 0U;
 }
 
 /* 切っている間は受信するECUも通電していないので、起動したときと同じく、かけ直した後に受け取れない回が
@@ -104,12 +105,13 @@ void can_send_fault_status(CanBus *bus, const CanFaultStatus *status) {
     frame->valid        = true;
 }
 
-/* ファン制御ECU役：ファン出力をbit0に詰め、ファン状態としてbusへ書く（Phase26） */
-void can_send_fan_status(CanBus *bus, bool fan_on) {
+/* ファン制御ECU役：ファン出力のON/OFFをdata[0]のbit0に、割合をdata[1]に入れ、ファン状態としてbusへ書く（Phase26・35） */
+void can_send_fan_status(CanBus *bus, const CanFanStatus *status) {
     CanFrame *frame = &bus->frames[CAN_MSG_FAN_STATUS];
     frame->id           = CAN_ID_FAN_STATUS;
-    frame->dlc          = 1U;
-    frame->data[0]      = fan_on ? CAN_FAN_BIT_ON : 0U;
+    frame->dlc          = CAN_FAN_STATUS_DLC;
+    frame->data[0]      = status->fan_on ? CAN_FAN_BIT_ON : 0U;
+    frame->data[1]      = status->percent;
     frame->timestamp_ms = timer_get_elapsed_ms();
     frame->valid        = true;
 }
@@ -194,20 +196,25 @@ CanLinkState can_receive_fault_status(CanMonitor *mon, const CanBus *bus, CanFau
     return mon->state[CAN_MSG_FAULT_STATUS];
 }
 
-/* メーターECU役：busから最新のファン状態を読み、Timeoutを検知してmonを更新する（Phase26）。
-   警告灯データと同じくビットフラグのため、Invalid Dataの判定は行わない */
+/* メーターECU役：busから最新のファン状態を読み、Timeout/Invalid Dataを検知してmonを更新する（Phase26）。
+   割合を足したので、ゲージデータと同じく、値の範囲とデータ長が正しくないフレームは中身を使わない（Phase35） */
 CanLinkState can_receive_fan_status(CanMonitor *mon, const CanBus *bus, CanFanStatus *out) {
     const CanFrame *frame = &bus->frames[CAN_MSG_FAN_STATUS];
     bool is_new = frame->valid && (frame->timestamp_ms != mon->last_seen_timestamp_ms[CAN_MSG_FAN_STATUS]);
+    bool is_valid_data = false;
 
     if (is_new) {
         mon->last_seen_timestamp_ms[CAN_MSG_FAN_STATUS] = frame->timestamp_ms;
-        mon->last_valid_timestamp_ms[CAN_MSG_FAN_STATUS] = frame->timestamp_ms;   /* 中身の確かめは無いので、届けば正しい */
-        mon->last_fan_status.fan_on = (frame->data[0] & CAN_FAN_BIT_ON) != 0U;
+        is_valid_data = (frame->dlc == CAN_FAN_STATUS_DLC) && (frame->data[1] <= CAN_FAN_PERCENT_MAX);
+        if (is_valid_data) {
+            mon->last_valid_timestamp_ms[CAN_MSG_FAN_STATUS] = frame->timestamp_ms;
+            mon->last_fan_status.fan_on  = (frame->data[0] & CAN_FAN_BIT_ON) != 0U;
+            mon->last_fan_status.percent = frame->data[1];
+        }
     }
 
-    bool is_bad  = !is_new;
-    bool is_good = is_new;
+    bool is_bad  = (!is_new) || (!is_valid_data);
+    bool is_good = is_new && is_valid_data;
 
     bool was_lost = (mon->state[CAN_MSG_FAN_STATUS] == CAN_LINK_LOST);
     bool now_lost = debounce_update(was_lost, is_bad, is_good,

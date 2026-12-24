@@ -33,18 +33,23 @@ void setUp(void) {
 
 void tearDown(void) {}
 
-/* 水温tempのゲージデータ（車速・回転数は値域内の固定値）を新しいフレームとして書き、受信させる */
-static void receive_engine(uint8_t temp) {
+/* 車速speed・水温tempのゲージデータ（回転数は値域内の固定値）を新しいフレームとして書き、受信させる */
+static void receive_engine_at(uint8_t speed, uint8_t temp) {
     CanFrame *f = &bus.frames[CAN_MSG_ENGINE_STATUS];
     f->id      = CAN_ID_ENGINE_STATUS;
     f->dlc     = 4U;
-    f->data[0] = 50U;
+    f->data[0] = speed;
     f->data[1] = (uint8_t)(2000U >> 8);
     f->data[2] = (uint8_t)(2000U & 0xFFU);
     f->data[3] = temp;
     f->timestamp_ms = now_ms++;
     f->valid   = true;
     fan_ecu_receive_engine_status(&ctx, clock_ms);
+}
+
+/* 車速は50km/hに固定して、水温だけを変える */
+static void receive_engine(uint8_t temp) {
+    receive_engine_at(50U, temp);
 }
 
 /* 警告灯データ（bitsはCAN_FAULT_BIT_*の組み合わせ）を新しいフレームとして書き、受信させる。
@@ -223,48 +228,48 @@ static void test_nothing_while_ignition_off(void) {
 
 /* 送る値はまとめた後のファン出力で、can_send_fan_statusでbusに書くとbit0に入る */
 static void test_send_value_follows_output(void) {
-    bool fan_on = true;
-    TEST_ASSERT_TRUE_MESSAGE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on), "ON中は送る");
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "判断の前はOFFを送る");
+    CanFanStatus fan = { .fan_on = true, .percent = 0U };
+    TEST_ASSERT_TRUE_MESSAGE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan), "ON中は送る");
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "判断の前はOFFを送る");
 
     receive_engine(FAN_ON_TEMP);
     receive_fault(0U);
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_TRUE_MESSAGE(fan_on, "ファン出力ONならONを送る");
-    can_send_fan_status(&bus, fan_on);
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "ファン出力ONならONを送る");
+    can_send_fan_status(&bus, &fan);
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(CAN_FAN_BIT_ON, bus.frames[CAN_MSG_FAN_STATUS].data[0], "bit0にONが入る");
 
     receive_engine(FAN_OFF_TEMP);
     receive_fault(0U);
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "ファン出力OFFならOFFを送る");
-    can_send_fan_status(&bus, fan_on);
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "ファン出力OFFならOFFを送る");
+    can_send_fan_status(&bus, &fan);
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x00U, bus.frames[CAN_MSG_FAN_STATUS].data[0], "OFFならbit0は立たない");
 }
 
 /* 強制ONの間も、送るのはまとめた後の出力（ON） */
 static void test_send_value_during_forced_on(void) {
-    bool fan_on = false;
+    CanFanStatus fan = { .fan_on = false, .percent = 0U };
     receive_engine(25U);
     receive_fault(CAN_FAULT_BIT_TEMP);
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_TRUE_MESSAGE(fan_on, "確定異常による強制ONでもONを送る");
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "確定異常による強制ONでもONを送る");
 }
 
 /* イグニッションOFF中は送らない。OFF→ONの直後に受信より先に呼ばれても、OFF前の出力(ON)ではなくOFFを送る */
 static void test_send_after_ignition_cycle(void) {
-    bool fan_on = false;
+    CanFanStatus fan = { .fan_on = false, .percent = 0U };
     receive_engine(FAN_ON_TEMP);
     receive_fault(0U);
     TEST_ASSERT_EQUAL(FAN_ON, state.output);
 
     ignition.current = IGNITION_OFF;
-    TEST_ASSERT_FALSE_MESSAGE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on), "OFF中は送らない");
+    TEST_ASSERT_FALSE_MESSAGE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan), "OFF中は送らない");
 
     ignition.current = IGNITION_ON;
-    fan_on = true;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "ON直後は受信より先でもOFFを送る");
+    fan.fan_on = true;
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "ON直後は受信より先でもOFFを送る");
 }
 
 /* 警告灯データ（bitsはCAN_FAULT_BIT_*の組み合わせ）を新しいフレームとして書くだけで、受信させない。
@@ -393,33 +398,33 @@ static void test_no_stale_while_engine_link_lost(void) {
 /* 警告灯データの受信のタスク（判断）が止まると、出力が止まる前のまま固まる。送るときに、最後に判断してから
    上限ちょうどまではそのまま、超えたらファンの出力そのものをONにしてONを送る（Phase32） */
 static void test_stale_decision_turns_fan_on(void) {
-    bool fan_on = true;
+    CanFanStatus fan = { .fan_on = true, .percent = 0U };
     receive_engine(FAN_OFF_TEMP);
     receive_fault(0U);
     TEST_ASSERT_EQUAL_MESSAGE(FAN_OFF, state.output, "前提: OFF閾値の水温でOFF");
     clock_ms = FAN_DECISION_STALE_MS;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "上限ちょうどではOFFのまま送る");
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "上限ちょうどではOFFのまま送る");
     clock_ms = FAN_DECISION_STALE_MS + 1U;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
     TEST_ASSERT_TRUE_MESSAGE(state.decision_stale, "判断が古いと判断する");
     TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "ファンの出力そのものをONにする");
-    TEST_ASSERT_TRUE_MESSAGE(fan_on, "ONを送る");
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "ONを送る");
 }
 
 /* イグニッションONの後に一度も判断していない場合は、ONにした時刻から数える（Phase32） */
 static void test_stale_decision_from_ignition_on(void) {
-    bool fan_on = true;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));   /* clock_ms=0でONを見つける */
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "前提: ONの直後はOFF");
+    CanFanStatus fan = { .fan_on = true, .percent = 0U };
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));   /* clock_ms=0でONを見つける */
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "前提: ONの直後はOFF");
     clock_ms = FAN_DECISION_STALE_MS + 1U;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_TRUE_MESSAGE(fan_on, "ONにしてから一度も判断せずに上限を超えたらON");
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "ONにしてから一度も判断せずに上限を超えたらON");
 }
 
 /* 警告灯データが途絶しても、受信のタスクは呼ばれて判断を続けるので、判断は古くならない（Phase32） */
 static void test_no_stale_decision_while_fault_status_lost(void) {
-    bool fan_on = false;
+    CanFanStatus fan = { .fan_on = false, .percent = 0U };
     receive_engine(FAN_OFF_TEMP);
     receive_fault(0U);
     for (int i = 0; i < 10; i++) {
@@ -427,25 +432,112 @@ static void test_no_stale_decision_while_fault_status_lost(void) {
         fan_ecu_receive_fault_status(&ctx, clock_ms);   /* 新しいフレームが届かない */
     }
     TEST_ASSERT_EQUAL_MESSAGE(CAN_LINK_LOST, monitor.state[CAN_MSG_FAULT_STATUS], "前提: 途絶");
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
     TEST_ASSERT_FALSE_MESSAGE(state.decision_stale, "判断は続いているので古くない");
-    TEST_ASSERT_TRUE_MESSAGE(fan_on, "途絶でONを送る");
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "途絶でONを送る");
 }
 
 /* 判断のタスクが動き出したら、古さは解け、いつもの判断で出力を決め直す（Phase32） */
 static void test_decision_resumes_after_stale(void) {
-    bool fan_on = false;
+    CanFanStatus fan = { .fan_on = false, .percent = 0U };
     receive_engine(FAN_OFF_TEMP);
     receive_fault(0U);
     clock_ms = FAN_DECISION_STALE_MS + 1U;
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
     TEST_ASSERT_EQUAL_MESSAGE(FAN_ON, state.output, "前提: 判断が古くてON");
     clock_ms += 200U;
     receive_fault(0U);
     TEST_ASSERT_FALSE_MESSAGE(state.decision_stale, "判断が動き出したら古さは解ける");
     TEST_ASSERT_EQUAL_MESSAGE(FAN_OFF, state.output, "いつもの判断（OFF閾値の水温）でOFFに戻る");
-    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan_on));
-    TEST_ASSERT_FALSE_MESSAGE(fan_on, "OFFを送る");
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "OFFを送る");
+}
+
+/* 水温でONにしている間は、水温と車速から表で決めた割合を出力し、送る。OFFなら0（Phase35） */
+static void test_percent_follows_map(void) {
+    CanFanStatus fan = { .fan_on = false, .percent = 99U };
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(60U, state.output_percent, "95℃・停車中は60%");
+    receive_engine_at(80U, 95U);
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(40U, state.output_percent, "95℃・80km/hは40%");
+    receive_engine_at(0U, 92U);
+    receive_fault(0U);
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_TRUE_MESSAGE(fan.fan_on, "閾値の間ではONのまま");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(36U, fan.percent, "92℃・停車中の36%を送る");
+    receive_engine_at(0U, FAN_OFF_TEMP);
+    receive_fault(0U);
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_FALSE_MESSAGE(fan.fan_on, "OFF閾値でOFF");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(0U, fan.percent, "OFFなら0%を送る");
+}
+
+/* 使えると決まっていない水温（確定異常で差し替えた25℃）では、割合を変えない。変えると、確定の通知が届くまでの間だけ、
+   壊れたセンサのせいでファンが弱まる（Phase35） */
+static void test_percent_not_changed_by_unjudged_temp(void) {
+    receive_engine_at(0U, 98U);
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(84U, state.output_percent, "前提: 98℃・停車中は84%");
+    write_fault(0U);                      /* 確定の前に送られた警告灯データ */
+    receive_engine_at(0U, 25U);           /* 確定の後に送られた、差し替え後の水温 */
+    fan_ecu_receive_fault_status(&ctx, clock_ms);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(84U, state.output_percent, "差し替え後の水温では割合を変えない");
+}
+
+/* 水温センサの確定異常では最大にし、解除後も、使える水温が決まるまでは最大のまま。決まったら表に戻る（Phase35） */
+static void test_percent_max_during_temp_fault(void) {
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    receive_engine_at(0U, 25U);
+    receive_fault(CAN_FAULT_BIT_TEMP);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "確定異常で100%");
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "使える水温が決まるまで100%のまま");
+    receive_engine_at(0U, 92U);
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(36U, state.output_percent, "使える水温(92℃)が決まったら表の36%");
+}
+
+/* 警告灯データ・ゲージデータの途絶では最大にする（Phase35） */
+static void test_percent_max_during_link_lost(void) {
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    for (int i = 0; i < 3; i++) {
+        fan_ecu_receive_fault_status(&ctx, clock_ms);
+    }
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "警告灯データの途絶で100%");
+
+    setUp();
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    for (int i = 0; i < 3; i++) {
+        fan_ecu_receive_engine_status(&ctx, clock_ms);
+    }
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "ゲージデータの途絶で100%");
+}
+
+/* 受信のタスクが止まったとき（水温が古い・判断が古い）は、すでに表の割合でONでも最大にする（Phase35） */
+static void test_percent_max_when_task_stalled(void) {
+    CanFanStatus fan = { .fan_on = false, .percent = 0U };
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    clock_ms = FAN_TEMP_STALE_MS + 1U;
+    receive_fault(0U);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "水温が古いと100%");
+
+    setUp();
+    receive_engine_at(0U, 95U);
+    receive_fault(0U);
+    clock_ms = FAN_DECISION_STALE_MS;
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(60U, fan.percent, "上限ちょうどでは表の60%のまま");
+    clock_ms = FAN_DECISION_STALE_MS + 1U;
+    TEST_ASSERT_TRUE(fan_ecu_get_fan_status(&ctx, clock_ms, &fan));
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, fan.percent, "判断が古いと100%を送る");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, state.output_percent, "ファンの出力そのものも100%");
 }
 
 int main(void) {
@@ -478,6 +570,11 @@ int main(void) {
     RUN_TEST(test_no_stale_decision_while_fault_status_lost);
     RUN_TEST(test_decision_resumes_after_stale);
     RUN_TEST(test_no_off_with_corrupted_fault_status);
+    RUN_TEST(test_percent_follows_map);
+    RUN_TEST(test_percent_not_changed_by_unjudged_temp);
+    RUN_TEST(test_percent_max_during_temp_fault);
+    RUN_TEST(test_percent_max_during_link_lost);
+    RUN_TEST(test_percent_max_when_task_stalled);
 
     return UNITY_END();
 }

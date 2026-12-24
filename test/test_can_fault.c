@@ -182,7 +182,8 @@ static void test_send_fan_status_dropped(void) {
     CanFaultConfig cfg;
     can_fault_init(&cfg);
 
-    can_fault_send_fan_status(&cfg, &bus, true);
+    CanFanStatus fan = { .fan_on = true, .percent = 100U };
+    can_fault_send_fan_status(&cfg, &bus, &fan);
     TEST_ASSERT_TRUE_MESSAGE(bus.frames[CAN_MSG_FAN_STATUS].valid, "注入なしなら送信される");
 
     can_bus_init(&bus);
@@ -190,7 +191,7 @@ static void test_send_fan_status_dropped(void) {
     cfg.target   = CAN_MSG_FAN_STATUS;
     cfg.start_ms = 0U;
     cfg.end_ms   = 1000000U;
-    can_fault_send_fan_status(&cfg, &bus, true);
+    can_fault_send_fan_status(&cfg, &bus, &fan);
     TEST_ASSERT_FALSE_MESSAGE(bus.frames[CAN_MSG_FAN_STATUS].valid, "Drop期間中は送信されない");
 }
 

@@ -61,10 +61,11 @@ static void meter_print_fault_status(const CanFaultStatus *status, CanLinkState 
 
 /* 受信したファン状態とリンク状態を1行でコンソールに出力する */
 static void meter_print_fan_status(const CanFanStatus *status, CanLinkState state) {
-    char line[32];   /* "FanStatus[LOST] fan=1" が収まるサイズ */
+    char line[48];   /* "FanStatus[LOST] fan=1 percent=100" が収まるサイズ */
     const char *state_str = (state == CAN_LINK_OK) ? "OK" : "LOST";
 
-    (void)snprintf(line, sizeof(line), "FanStatus[%s] fan=%d", state_str, (int)status->fan_on);
+    (void)snprintf(line, sizeof(line), "FanStatus[%s] fan=%d percent=%d", state_str, (int)status->fan_on,
+                   (int)status->percent);
     log_print_leveled(LOG_INFO, "METER", line);
 }
 

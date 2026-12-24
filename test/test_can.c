@@ -287,7 +287,8 @@ static void test_fan_status_roundtrip_on(void) {
     CanMonitor mon;
     can_monitor_init(&mon);
 
-    can_send_fan_status(&bus, true);
+    CanFanStatus sent = { .fan_on = true, .percent = 36U };
+    can_send_fan_status(&bus, &sent);
 
     CanFanStatus status;
     CanLinkState state = can_receive_fan_status(&mon, &bus, &status);
@@ -295,6 +296,7 @@ static void test_fan_status_roundtrip_on(void) {
     TEST_ASSERT_TRUE_MESSAGE(state == CAN_LINK_OK, "有効なフレームを受信すればCAN_LINK_OK");
     TEST_ASSERT_TRUE_MESSAGE(status.fan_on, "ファンONが復元される");
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(CAN_FAN_BIT_ON, bus.frames[CAN_MSG_FAN_STATUS].data[0], "ONはbit0だけが立つ");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(36U, status.percent, "割合が復元される（Phase35）");
 }
 
 /* ファン出力OFFが復元されることを確認する。初期値(false)と区別するため、一度ONを受信してからOFFを送る */
@@ -305,15 +307,51 @@ static void test_fan_status_roundtrip_off(void) {
     can_monitor_init(&mon);
 
     CanFanStatus status;
-    can_send_fan_status(&bus, true);
+    CanFanStatus sent = { .fan_on = true, .percent = 36U };
+    can_send_fan_status(&bus, &sent);
     (void)can_receive_fan_status(&mon, &bus, &status);
 
     sleep_ms(5);   /* 前回と送信時刻(timestamp_ms)を変え、新しいフレームとして受信させる */
-    can_send_fan_status(&bus, false);
+    sent.fan_on  = false;
+    sent.percent = 0U;
+    can_send_fan_status(&bus, &sent);
     CanLinkState state = can_receive_fan_status(&mon, &bus, &status);
 
     TEST_ASSERT_TRUE_MESSAGE(state == CAN_LINK_OK, "有効なフレームを受信すればCAN_LINK_OK");
     TEST_ASSERT_FALSE_MESSAGE(status.fan_on, "ON受信後にOFFを受信すればOFFになる");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(0U, status.percent, "割合も0になる（Phase35）");
+}
+
+/* 割合が100を超える・データ長が違うファン状態は、中身を使わず、3回続いたら途絶にすることを確認する（Phase35） */
+static void test_fan_status_invalid_data(void) {
+    CanBus bus;
+    can_bus_init(&bus);
+    CanMonitor mon;
+    can_monitor_init(&mon);
+    CanFrame *frame = &bus.frames[CAN_MSG_FAN_STATUS];
+    CanFanStatus status;
+
+    CanFanStatus sent = { .fan_on = true, .percent = CAN_FAN_PERCENT_MAX };
+    can_send_fan_status(&bus, &sent);
+    CanLinkState state = can_receive_fan_status(&mon, &bus, &status);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, status.percent, "上限ちょうどの100は使う");
+
+    frame->data[0] = 0U;
+    frame->data[1] = CAN_FAN_PERCENT_MAX + 1U;
+    frame->timestamp_ms++;
+    state = can_receive_fan_status(&mon, &bus, &status);
+    TEST_ASSERT_TRUE_MESSAGE(state == CAN_LINK_OK, "1回だけなら途絶にしない");
+    TEST_ASSERT_TRUE_MESSAGE(status.fan_on, "101%のフレームのビットは使わない");
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, status.percent, "101%は使わず、直前の値のまま");
+
+    frame->data[1] = 50U;
+    frame->dlc     = 1U;
+    frame->timestamp_ms++;
+    (void)can_receive_fan_status(&mon, &bus, &status);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(100U, status.percent, "データ長が違うフレームも使わない");
+    frame->timestamp_ms++;
+    state = can_receive_fan_status(&mon, &bus, &status);
+    TEST_ASSERT_TRUE_MESSAGE(state == CAN_LINK_LOST, "3回続いたら途絶にする");
 }
 
 /* ファン状態も、一度も送信されないまま受信を3回連続で呼ぶとCAN_LINK_LOSTになることを確認する */
@@ -485,6 +523,7 @@ int main(void) {
     RUN_TEST(test_fault_status_bad_crc_counts_as_bad);
     RUN_TEST(test_fan_status_roundtrip_on);
     RUN_TEST(test_fan_status_roundtrip_off);
+    RUN_TEST(test_fan_status_invalid_data);
     RUN_TEST(test_fan_status_timeout_after_missed_receptions);
     RUN_TEST(test_diag_init_nothing_to_receive);
     RUN_TEST(test_diag_request_roundtrip);

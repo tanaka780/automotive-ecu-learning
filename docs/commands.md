@@ -58,6 +58,12 @@ make sensor_sim_virtual && R=$(pwd) && W=$(mktemp -d) && printf 'MODE=FIXED\nSPE
 make sensor_sim_virtual && R=$(pwd) && W=$(mktemp -d) && cp tools/fan_run_example_fixture.txt $W/fixture.txt && (cd $W && $R/sensor_sim_virtual < /dev/null) | python3 tools/plot_fan_timeline.py > docs/images/fan_run_example.svg
 ```
 
+水温のモデルをつないだ実行の図（`docs/images/temp_model_example.svg`、Phase35）の作り直し:
+
+```bash
+make sensor_sim_virtual && R=$(pwd) && W=$(mktemp -d) && cp tools/temp_model_example_fixture.txt $W/fixture.txt && (cd $W && $R/sensor_sim_virtual < /dev/null) | python3 tools/plot_temp_model.py > docs/images/temp_model_example.svg
+```
+
 ## 再生画面のデータの作り直し
 
 再生画面（`viewer/index.html`）のデータの作り直し（`tools/make_viewer_data.py`が21の場面ごとに作業用のフォルダで仮想時間版を動かし、その出力を1秒ごとの画面の情報にまとめて`viewer/index.html`の中に書き込む。場面ごとの期待する出来事と1つでも食い違えば、書き込まずに止まる。リポジトリ直下の記録ファイル（`dtc_data.txt`など）は上書きしない）:

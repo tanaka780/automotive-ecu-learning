@@ -112,7 +112,8 @@ bool can_fault_load(CanFaultConfig *cfg, const char *filename) {
 
     /* CORRUPTはENGINE_STATUSのみ対応する。FAULT_STATUSはビットフラグのみでcan.cにInvalid Data
        判定ロジックが無く、Corruptしても検出できず意味を持たないため、無効な組み合わせとして
-       注入なし扱いにする（Phase22拡張バックログで決定）。FAN_STATUSも同じ理由で無効（Phase26） */
+       注入なし扱いにする（Phase22拡張バックログで決定）。FAN_STATUSは、割合の範囲をcan.cが確かめる（Phase35）が、
+       値域外の割合を送る仕組みを用意していないので無効のまま（範囲の確かめは単体テストで行う） */
     bool corrupt_target_invalid = (fv.parsed_mode == CAN_FAULT_MODE_CORRUPT)
                                  && (fv.cfg.target != CAN_MSG_ENGINE_STATUS);
     /* FLIPは警告灯データだけで試す（Phase34）。反転させるビットが無い（FLIP_MASKが無い・範囲外）場合も無効 */
@@ -209,9 +210,9 @@ void can_fault_send_fault_status(const CanFaultConfig *cfg, CanBus *bus, const C
     }
 }
 
-void can_fault_send_fan_status(const CanFaultConfig *cfg, CanBus *bus, bool fan_on) {
+void can_fault_send_fan_status(const CanFaultConfig *cfg, CanBus *bus, const CanFanStatus *status) {
     if (can_fault_is_dropped(cfg, CAN_MSG_FAN_STATUS, can_fault_elapsed_since_start(cfg))) {
         return;   /* 意図的に送信しない(Timeoutを再現) */
     }
-    can_send_fan_status(bus, fan_on);
+    can_send_fan_status(bus, status);
 }

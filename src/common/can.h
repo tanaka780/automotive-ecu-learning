@@ -38,6 +38,10 @@ typedef enum {
 /* ファン状態(data[0])のビット割り当て（Phase26） */
 #define CAN_FAN_BIT_ON 0x01U
 
+/* ファン状態のデータ長と、割合の上限（Phase35）。data[0]がビット、data[1]がファンを回す割合 [%] */
+#define CAN_FAN_STATUS_DLC  2U
+#define CAN_FAN_PERCENT_MAX 100U
+
 /* 診断（UDS）の要求・応答のID（Phase30）。OBDのエンジンECU用の物理アドレスの慣例に合わせる。
    周期のメッセージより値が大きいので、バス調停では後回しになる */
 #define CAN_ID_DIAG_REQUEST  0x7E0U
@@ -85,9 +89,10 @@ typedef struct {
     bool overheat;   /* 水温が危険な高さ（Phase27）。水温センサの故障とは別に知らせる */
 } CanFaultStatus;
 
-/* 受信側が復元したファン状態（Phase26） */
+/* ファン状態の中身（Phase26）。送信側はこれを詰め、受信側はこれに復元する */
 typedef struct {
-    bool fan_on;
+    bool    fan_on;
+    uint8_t percent;   /* ファンを回す割合 [%]。OFFなら0（Phase35） */
 } CanFanStatus;
 
 /* メッセージ単位の通信リンク状態。物理センサの異常(FaultState)とは別カテゴリとして扱う
@@ -130,9 +135,9 @@ uint8_t can_crc8(const uint8_t *data, uint8_t len);
    data[1]にはdata[0]のCRCを入れる（Phase34）。
    FaultManagerからフラグを作るのは送る側（main.c）で、このファイルはFaultManagerを知らない */
 void can_send_fault_status(CanBus *bus, const CanFaultStatus *status);
-/* ファン制御ECU役：まとめた後のファン出力(fan_on)をファン状態としてbusへ書く（Phase26）。
+/* ファン制御ECU役：まとめた後のファン出力（ON/OFFと割合）をファン状態としてbusへ書く（Phase26・35）。
    水温による要求・強制ONの区別は送らず、実際の出力だけを送る */
-void can_send_fan_status(CanBus *bus, bool fan_on);
+void can_send_fan_status(CanBus *bus, const CanFanStatus *status);
 
 /* メーターECU役：busから最新のゲージデータを読み、Timeout（新しいフレームが来ていない）・
    Invalid Data（値域外、validate.cで判定）を検知してmonの状態を更新する。
@@ -141,7 +146,8 @@ CanLinkState can_receive_engine_status(CanMonitor *mon, const CanBus *bus, CanEn
 /* メーターECU役：busから最新の警告灯データを読み、Timeoutを検知してmonの状態を更新する。
    データ長かCRCが合わない新しいフレームは中身を使わず、届かなかったときと同じく数える（Phase34） */
 CanLinkState can_receive_fault_status(CanMonitor *mon, const CanBus *bus, CanFaultStatus *out);
-/* メーターECU役：busから最新のファン状態を読み、Timeoutを検知してmonの状態を更新する（Phase26） */
+/* メーターECU役：busから最新のファン状態を読み、Timeout・Invalid Data（データ長が違う・割合が100を超える、Phase35）を
+   検知してmonの状態を更新する（Phase26） */
 CanLinkState can_receive_fan_status(CanMonitor *mon, const CanBus *bus, CanFanStatus *out);
 
 /* 診断の要求・応答（Phase30）。payload（UDSのサービスIDから始まるlenバイト）を、data[0]に長さを入れた

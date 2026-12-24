@@ -496,7 +496,7 @@ def parse(lines):
             frame["events"].append("")
             meter["warn"] = new
         elif line.startswith("[METER] FanStatus["):
-            meter["fan"] = line.endswith("fan=1")
+            meter["fan"] = "fan=1" in line.split()
             meter["links"]["FanStatus"] = "LOST" if "[LOST]" in line else "OK"
         elif line.startswith("[CAN] "):
             msg = line.split()[1]

@@ -12,6 +12,7 @@ void fan_ecu_init(FanEcuState *state) {
     state->powered        = false;
     state->has_valid_temp = false;
     state->temp           = 0U;
+    state->speed          = 0U;
     state->temp_sent_ms   = 0U;
     state->temp_received_ms = 0U;
     state->temp_stale       = false;
@@ -20,8 +21,10 @@ void fan_ecu_init(FanEcuState *state) {
     state->temp_judged    = false;
     state->temp_usable    = false;
     state->temp_request   = FAN_OFF;
+    state->temp_percent   = 0U;
     state->hold_on        = false;
     state->output         = FAN_OFF;
+    state->output_percent = 0U;
 }
 
 /* イグニッションON中ならtrueを返す。OFF→ONに変わった最初の呼び出しで、判断の状態を初期値に戻し、
@@ -46,9 +49,11 @@ static bool fan_ecu_is_powered(FanEcuContext *ctx, uint32_t now_ms) {
     return true;
 }
 
-/* ファン出力をnextにし、変わった瞬間だけログを出す。reasonはONにする理由（OFFのときは使わない）。
+/* ファン出力をnextにし、ON/OFFが変わった瞬間だけログを出す。reasonはONにする理由（OFFのときは使わない）。
+   percentはONの間の割合で、OFFのときは0にする。割合だけが変わったときは、ログを出さない（メーターの表示で分かる、Phase35）。
    判断（fan_ecu_decide）と、判断が古いときの送信（fan_ecu_get_fan_status）の両方から呼ぶ（Phase32） */
-static void fan_ecu_set_output(FanEcuState *st, FanState next, const char *reason) {
+static void fan_ecu_set_output(FanEcuState *st, FanState next, uint8_t percent, const char *reason) {
+    st->output_percent = (next == FAN_ON) ? percent : 0U;
     if (next != st->output) {
         char line[40];   /* "Fan ON (temp sensor fault)" が収まるサイズ */
         if (next == FAN_ON) {
@@ -108,10 +113,12 @@ static void fan_ecu_check_temp_age(FanEcuContext *ctx, uint32_t now_ms) {
    ただし、強制ONが解けた直後は、まだ使える水温が決まっていないことがある。水温センサの確定異常の解除は
    警告灯データ1回で伝わり、解除後の水温より先に届くため（通信の途絶は、正常受信が3回続くまで解けないので、
    その間に水温が決まる）。そこで、使える水温が決まるまではONを保ち、強制ONの前の要求（例：OFF）で
-   一瞬止めない（Phase27） */
+   一瞬止めない（Phase27）。
+   割合は、水温による要求でONのときだけ表の値にし、ほかの理由（続きのONも含む）では最大にする（Phase35） */
 static void fan_ecu_decide(FanEcuContext *ctx, CanLinkState fault_link, const CanFaultStatus *fault) {
     FanEcuState *st = ctx->state;
     const char *reason = NULL;   /* ONにする理由。NULLならOFF */
+    uint8_t percent = FAN_FORCED_PERCENT;
 
     if ((fault_link == CAN_LINK_LOST) || (ctx->can_monitor->state[CAN_MSG_ENGINE_STATUS] == CAN_LINK_LOST)) {
         reason = "link lost";
@@ -126,18 +133,20 @@ static void fan_ecu_decide(FanEcuContext *ctx, CanLinkState fault_link, const Ca
         /* 使えると決まった水温でだけ要求を更新する。まだ決まっていない・使えない水温なら、前の要求を保つ */
         if (st->has_valid_temp && st->temp_judged && st->temp_usable) {
             st->temp_request = fan_ctrl_decide(st->temp, st->temp_request);
+            st->temp_percent = fan_ctrl_percent(st->temp, st->speed);
             st->hold_on = false;
         }
         if (st->hold_on) {
             reason = "hold";   /* 強制ONの続きなので出力はONのままで、ログには出ない */
         } else if (st->has_valid_temp && (st->temp_request == FAN_ON)) {
             reason = "temp";
+            percent = st->temp_percent;
         } else {
             /* 水温による要求がOFFの間と、水温をまだ受け取っていない間（判断しない）はOFF */
         }
     }
 
-    fan_ecu_set_output(st, (reason != NULL) ? FAN_ON : FAN_OFF, reason);
+    fan_ecu_set_output(st, (reason != NULL) ? FAN_ON : FAN_OFF, percent, reason);
 }
 
 void fan_ecu_receive_fault_status(FanEcuContext *ctx, uint32_t now_ms) {
@@ -181,6 +190,7 @@ void fan_ecu_receive_engine_status(FanEcuContext *ctx, uint32_t now_ms) {
     bool is_new = (ctx->can_monitor->last_seen_timestamp_ms[CAN_MSG_ENGINE_STATUS] != seen_before);
     if (is_new && (state == CAN_LINK_OK)) {
         ctx->state->temp           = status.temperature;
+        ctx->state->speed          = status.speed;
         ctx->state->has_valid_temp = true;
         ctx->state->temp_sent_ms   = ctx->can_monitor->last_seen_timestamp_ms[CAN_MSG_ENGINE_STATUS];
         ctx->state->temp_judged    = false;
@@ -193,7 +203,7 @@ void fan_ecu_receive_engine_status(FanEcuContext *ctx, uint32_t now_ms) {
    最後に判断してからFAN_DECISION_STALE_MSを超えていたら、判断のタスク（警告灯データの受信）が止まっているので、
    送る値だけでなくファンの出力そのものをONにする（Phase32）。送る値だけをONにすると、本当のファンはOFFのまま
    メーターにONと報告することになるため。古くなった瞬間だけログを出す（記録（DTC）は付けない） */
-bool fan_ecu_get_fan_status(FanEcuContext *ctx, uint32_t now_ms, bool *fan_on) {
+bool fan_ecu_get_fan_status(FanEcuContext *ctx, uint32_t now_ms, CanFanStatus *status) {
     if (!fan_ecu_is_powered(ctx, now_ms)) {
         return false;
     }
@@ -203,8 +213,9 @@ bool fan_ecu_get_fan_status(FanEcuContext *ctx, uint32_t now_ms, bool *fan_on) {
             log_print_leveled(LOG_ERROR, "FAN", "No decision for too long");
             st->decision_stale = true;
         }
-        fan_ecu_set_output(st, FAN_ON, "decision stale");
+        fan_ecu_set_output(st, FAN_ON, FAN_FORCED_PERCENT, "decision stale");
     }
-    *fan_on = (st->output == FAN_ON);
+    status->fan_on  = (st->output == FAN_ON);
+    status->percent = st->output_percent;
     return true;
 }

@@ -103,7 +103,7 @@ static void step_temp_model(SampleCycleContext *ctx) {
         .engine_on   = (ctx->ignition->current == IGNITION_ON),
         .rpm         = ctx->sensor_data->rpm,
         .speed       = ctx->sensor_data->speed,
-        .fan_percent = (ctx->fan_state->output == FAN_ON) ? 100U : 0U,
+        .fan_percent = ctx->fan_state->output_percent,
     };
     plant_step(ctx->plant, &input);
 }
@@ -246,9 +246,9 @@ static void run_fan_receive_engine_status(void *context) {
    can_fault.txtでFAN_STATUSのDrop期間が指定されていれば、意図的に送信しない */
 static void run_fan_send_fan_status(void *context) {
     FanCanSendContext *ctx = (FanCanSendContext *)context;
-    bool fan_on = false;
-    if (fan_ecu_get_fan_status(ctx->fan, timer_get_elapsed_ms(), &fan_on)) {
-        can_fault_send_fan_status(ctx->can_fault, ctx->can_bus, fan_on);
+    CanFanStatus status;
+    if (fan_ecu_get_fan_status(ctx->fan, timer_get_elapsed_ms(), &status)) {
+        can_fault_send_fan_status(ctx->can_fault, ctx->can_bus, &status);
     }
 }
 
